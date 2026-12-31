@@ -268,16 +268,63 @@ export function createScreens(root, handlers) {
       try { await handlers.onUpdate(say); } finally { update.disabled = false; }
     }, el('span', { class: 'update-pic', 'aria-hidden': 'true' }, '⟳'), el('span', {}, 'Update the game'));
 
+    // The daily play limit: a row of choices, how much has been played today, and a button
+    // to allow more time today. The numbers come from main.js each time the section opens.
+    const hasLimit = typeof handlers.getLimit === 'function';
+    const choices = el('div', { class: 'limit-choices', role: 'radiogroup', 'aria-label': 'Daily play limit in minutes' });
+    const played = el('p', { class: 'hint played' });
+    const more = tap('more-time', 'More time today', () => { handlers.onMoreTime(); showLimit(); });
+    function showLimit() {
+      if (!hasLimit) return;
+      const now = handlers.getLimit();
+      choices.replaceChildren(...now.choices.map((m) => {
+        const b = tap('limit-choice', m ? `${m} minutes a day` : 'No limit', () => { handlers.onLimit(m); showLimit(); },
+          m ? String(m) : 'Off');
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', String(m === now.minutes));
+        return b;
+      }));
+      played.textContent = `Played today: ${now.used} min${now.over ? '. All done for today.' : ''}`;
+      more.textContent = `+${now.extra} minutes today`;
+      more.hidden = !now.minutes;
+    }
+    const limitBox = el('div', { class: 'limit' },
+      el('h3', {}, 'Daily play limit (minutes)'), choices, played, more);
+    limitBox.hidden = !hasLimit;
+
+    const close = () => {
+      panel.hidden = true;
+      if (typeof handlers.onParentsClosed === 'function') handlers.onParentsClosed();
+    };
     const panel = el('div', { class: 'overlay', role: 'dialog', 'aria-label': 'For parents' },
       el('div', { class: 'panel' },
         el('h2', {}, 'For parents'),
         update, status,
         el('p', { class: 'hint' }, 'Update both devices so they can play together.'),
+        limitBox,
         easy,
-        tap('round close', 'Close', () => { panel.hidden = true; }, PICTURES.close())));
+        tap('round close', 'Close', close, PICTURES.close())));
     panel.hidden = true;
-    const gear = holdButton('round gear', 'For parents', 2000, () => { say(`Version ${VERSION}`); panel.hidden = false; }, PICTURES.gear());
+    const gear = holdButton('round gear', 'For parents', 2000, () => { say(`Version ${VERSION}`); showLimit(); panel.hidden = false; }, PICTURES.gear());
     return { gear, panel, setEasy };
+  }
+
+  // ---- all done for today ----
+
+  // Shown in place of the menus when the daily play limit is used up. Nothing here starts a
+  // game. The gear (held) opens the parents section, where a parent can add time.
+  function showDone() {
+    const parents = parentsSection();
+    const animal = typeof handlers.getAnimal === 'function' ? handlers.getAnimal() : 'frog';
+    setScreen('done', screen('done',
+      el('nav', {}, el('span', {}), parents.gear),
+      el('div', { class: 'done-pic', role: 'img', 'aria-label': 'The animals are asleep' },
+        el('span', { class: 'moon', 'aria-hidden': 'true' }, '🌙'),
+        animalPicture(ANIMALS.includes(animal) ? animal : 'frog'),
+        el('span', { class: 'zzz', 'aria-hidden': 'true' }, 'z z z')),
+      el('h1', {}, 'All done for today!'),
+      el('p', { class: 'done-note' }, 'See you tomorrow.')), parents.panel);
+    startPainting();
   }
 
   // ---- home ----
@@ -516,5 +563,5 @@ export function createScreens(root, handlers) {
     startPainting();
   }
 
-  return { showHome, showHosting, showJoin, showLobby, showPlaying, showNotice };
+  return { showDone, showHome, showHosting, showJoin, showLobby, showPlaying, showNotice };
 }

@@ -12,6 +12,10 @@ A switch in the lobby chooses between playing against each other and playing tog
 
 No sound, no reading needed, no accounts, no ads.
 
+## Daily play limit
+
+Each device stops offering games after 20 minutes of play a day and shows an "all done for today" screen. Hold the gear for two seconds to open the parents section, where the limit can be changed, switched off, or extended by ten minutes for today.
+
 ## Getting the newest version
 
 Hold the gear on the first screen for two seconds to open the parents section, then tap **Update the game**. Do this on both devices.

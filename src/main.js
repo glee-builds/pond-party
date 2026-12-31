@@ -1,6 +1,7 @@
 // Joins the pieces: menu screens, the room session, and the game loop that draws on the canvas.
 import { RELAY_URL, STEP_HZ, ANIMALS, VERSION, APP_FILES } from './config.js';
 import { createSession } from './net/session.js';
+import { dayKey, cleanLimit, isOver, addPlay, setMinutes, addExtra, minutesUsed, LIMIT_CHOICES, EXTRA_MINUTES } from './limit.js';
 import { createScreens } from './ui/screens.js';
 import { drawAnimal } from './animals.js';
 import { POND, TEAM_WON, CRAB_WON } from './games/common.js';
@@ -76,6 +77,23 @@ async function updateApp(say) {
   }
 }
 
+// ---- the daily time limit (rules in limit.js) ----
+// Kept on this device only. Time counts while a round is being played. When the limit is
+// reached the round in progress is finished, then the "all done for today" screen replaces
+// the menus until tomorrow, or until a parent adds time in the parents section.
+const LIMIT_KEY = 'pond-party-limit';
+function readLimit() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(LIMIT_KEY)); } catch { /* nothing saved, or private mode */ }
+  return cleanLimit(saved, dayKey(new Date()));
+}
+let limit = readLimit();
+let limitSaved = 0; // seconds of play since the count was last saved
+function saveLimit() { limitSaved = 0; try { localStorage.setItem(LIMIT_KEY, JSON.stringify(limit)); } catch { /* fine */ } }
+// A new day starts a new count.
+function newDayCheck() { if (limit.day !== dayKey(new Date())) { limit = cleanLimit(limit, dayKey(new Date())); saveLimit(); } }
+const playIsOver = () => { newDayCheck(); return isOver(limit); };
+
 const screens = createScreens(document.getElementById('ui'), {
   onHost: startHosting,
   onJoin() { phase = 'join'; screens.showJoin({}); },
@@ -83,6 +101,17 @@ const screens = createScreens(document.getElementById('ui'), {
   onSolo() { newSession(); session.solo(); },
   onAnimal(id) { profile.animal = id; saveProfile(); if (session) session.setProfile({ animal: id }); },
   getEasy() { return profile.easy === true; },
+  getAnimal() { return profile.animal; },
+  // What the parents section shows about the daily limit.
+  getLimit() {
+    newDayCheck();
+    return { minutes: limit.minutes, used: minutesUsed(limit), over: isOver(limit), choices: LIMIT_CHOICES, extra: EXTRA_MINUTES };
+  },
+  onLimit(minutes) { newDayCheck(); setMinutes(limit, minutes); saveLimit(); },
+  onMoreTime() { newDayCheck(); addExtra(limit); saveLimit(); },
+  // Changes to the limit take effect when the parents section is closed, so the screen
+  // underneath is not swapped away while a parent is still using it.
+  onParentsClosed() { if ((phase === 'home' && playIsOver()) || (phase === 'done' && !playIsOver())) goHome(); },
   onUpdate: updateApp,
   onEasy(on) { profile.easy = on === true; saveProfile(); if (session) session.setProfile({ easy: profile.easy }); },
   onGame(id) { if (session) session.pickGame(id); },
@@ -91,7 +120,9 @@ const screens = createScreens(document.getElementById('ui'), {
 });
 
 function goHome() {
-  phase = 'home'; game = null; state = null; dance = null;
+  game = null; state = null; dance = null;
+  if (playIsOver()) { phase = 'done'; screens.showDone(); return; }
+  phase = 'home';
   screens.showHome();
 }
 
@@ -137,7 +168,13 @@ function newSession() {
     dance = { winner, t: 0, players: state.players.map((p) => p.animal), scores };
     phase = 'dance';
   }));
-  s.on('toLobby', mine(() => { game = null; state = null; dance = null; renderLobby(); }));
+  s.on('toLobby', mine(() => {
+    game = null; state = null; dance = null;
+    saveLimit();
+    // Out of time for today: leave the room after the round and show the "all done" screen.
+    if (playIsOver()) { session = null; s.leave(); goHome(); return; }
+    renderLobby();
+  }));
   s.on('closed', mine((reason) => {
     session = null; game = null; state = null; dance = null;
     if (reason === 'left') return;
@@ -326,6 +363,8 @@ function frame(now) {
       session.sendInput(localInput);
     }
     if (phase === 'play') game.draw(ctx, W, H, state, session.me, roundTime, localInput);
+    // Count this play time toward the daily limit, saving every few seconds.
+    if (phase === 'play') { addPlay(limit, dt); limitSaved += dt; if (limitSaved > 5) saveLimit(); }
   }
   if (phase === 'dance' && dance) {
     dance.t += dt;
@@ -333,6 +372,8 @@ function frame(now) {
     if (dance.t > DANCE_SECONDS && session && session.role !== 'guest') session.toLobby();
   } else if (phase !== 'play') {
     drawWater(time);
+    // If the game is left open overnight, the "all done" screen clears itself in the morning.
+    if (phase === 'done' && Math.floor(time) % 20 === 0 && Math.floor(time - dt) !== Math.floor(time) && !playIsOver()) goHome();
   }
   requestAnimationFrame(frame);
 }
