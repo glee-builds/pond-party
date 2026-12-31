@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pond Party: screen preview</title>
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    #bar { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 2px;
+      justify-content: flex-end; pointer-events: none; }
+    #bar button { pointer-events: auto; font-size: 11px; padding: 4px 6px; background: #222; color: #fff; opacity: 0.75; }
+    #bar.shut button:not(.toggle) { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="ui"></div>
+  <div id="bar"></div>
+  <script type="module">
+    // Shows every menu screen with sample data, no network needed. Handler calls go to the console.
+    // Add ?s=name (for example ?s=lobby-alone) to open one screen with the button row closed.
+    import { createScreens } from '../src/ui/screens.js';
+
+    const lobby = { players: [{ animal: 'frog', easy: false, here: true }, { animal: 'duck', easy: false, here: true }] };
+    const alone = () => ({ players: [lobby.players[0], { ...lobby.players[1], here: false }] });
+    let shown = () => {};
+
+    const handlers = {};
+    for (const name of ['onHost', 'onJoin', 'onCode', 'onSolo', 'onAnimal', 'onGame', 'onEasy', 'onBack']) {
+      handlers[name] = (...args) => {
+        console.log(name, ...args);
+        if (name === 'onAnimal') { lobby.players[0].animal = args[0]; shown(); }
+        if (name === 'onEasy') { lobby.players[0].easy = args[0]; shown(); }
+      };
+    }
+    const screens = createScreens(document.getElementById('ui'), handlers);
+
+    const views = {
+      home: () => screens.showHome(),
+      hosting: () => screens.showHosting('BCSZ'),
+      join: () => screens.showJoin({}),
+      'join-wrong': () => screens.showJoin({ wrong: true }),
+      'join-busy': () => screens.showJoin({ busy: true }),
+      lobby: () => screens.showLobby(structuredClone(lobby), 0, true),
+      'lobby-alone': () => screens.showLobby(alone(), 0, false),
+      'lobby-guest': () => screens.showLobby(structuredClone(lobby), 1, false),
+      playing: () => screens.showPlaying(),
+      lost: () => screens.showNotice('lost'),
+      hostleft: () => screens.showNotice('hostleft'),
+      unreachable: () => screens.showNotice('unreachable'),
+    };
+
+    const bar = document.getElementById('bar');
+    const add = (text, fn, className = '') => {
+      const b = document.createElement('button');
+      b.textContent = text;
+      b.className = className;
+      b.addEventListener('click', fn);
+      bar.append(b);
+    };
+    const open = (name) => {
+      shown = name.startsWith('lobby') ? views[name] : () => {};
+      views[name]();
+    };
+    for (const name of Object.keys(views)) add(name, () => open(name));
+    add('≡', () => bar.classList.toggle('shut'), 'toggle');
+
+    const wanted = new URLSearchParams(location.search).get('s');
+    if (views[wanted]) bar.classList.add('shut');
+    open(views[wanted] ? wanted : 'home');
+  </script>
+</body>
+</html>

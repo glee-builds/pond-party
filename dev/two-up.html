@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pond Party: two players side by side</title>
+<style>
+  body { margin: 0; background: #1f2d3a; display: flex; gap: 24px; justify-content: center; align-items: center; height: 100vh; }
+  iframe { width: 390px; height: min(844px, 96vh); border: 0; border-radius: 28px; background: #3ba7d9; }
+</style>
+</head>
+<body>
+<!-- A test page, not part of the game: two copies of the game side by side, as if they were two phones.
+     Make a room in the left one and join it in the right one. Needs the internet for the room relay. -->
+<iframe id="a" src="../index.html" title="Player one"></iframe>
+<iframe id="b" src="../index.html" title="Player two"></iframe>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#2FB5A8"/>
+
+  <!-- party dots -->
+  <circle cx="108" cy="128" r="20" fill="#FFD84D"/>
+  <circle cx="427" cy="114" r="17" fill="#FFFFFF"/>
+  <circle cx="160" cy="204" r="13" fill="#FF7FA3"/>
+
+  <!-- duck: the outline is drawn first, then the fills cover its inner half -->
+  <g fill="#FFD84D" stroke="#B97A12" stroke-width="16" stroke-linejoin="round">
+    <path d="M140 338 Q92 318 76 260 Q130 272 190 296 Z"/>
+    <ellipse cx="240" cy="345" rx="144" ry="87"/>
+    <circle cx="314" cy="240" r="84"/>
+  </g>
+  <g fill="#FFD84D">
+    <path d="M140 338 Q92 318 76 260 Q130 272 190 296 Z"/>
+    <ellipse cx="240" cy="345" rx="144" ry="87"/>
+    <circle cx="314" cy="240" r="84"/>
+  </g>
+
+  <!-- wing -->
+  <path d="M148 334 C166 298 256 298 292 340 C270 396 180 396 148 334 Z" fill="#F2B92E" stroke="#B97A12" stroke-width="7" stroke-linejoin="round"/>
+
+  <!-- beak -->
+  <path d="M376 236 C418 228 456 242 454 259 C452 278 410 286 376 274 C362 268 362 240 376 236 Z" fill="#FF8A3D" stroke="#B4521A" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M374 256 Q412 262 448 255" fill="none" stroke="#B4521A" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- eye and cheek -->
+  <circle cx="340" cy="220" r="19" fill="#1F2D3A"/>
+  <circle cx="347" cy="213" r="6.5" fill="#FFFFFF"/>
+  <ellipse cx="320" cy="266" rx="19" ry="13" fill="#FF9DB5" opacity="0.85"/>
+
+  <!-- party hat -->
+  <path d="M249 181 L299 84 L351 164 Q300 152 249 181 Z" fill="#FF6F98" stroke="#B93E66" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M269 142 Q297 129 325 124 L338 144 Q300 147 259 162 Z" fill="#FFFFFF"/>
+  <circle cx="299" cy="79" r="24" fill="#FFFFFF" stroke="#B93E66" stroke-width="6"/>
+
+  <!-- water line and ripple rings, in front so the duck floats -->
+  <path d="M84 390 Q126 372 168 390 T252 390 T336 390 T404 386 Q372 442 244 442 Q120 442 84 390 Z" fill="#2FB5A8"/>
+  <path d="M84 390 Q126 372 168 390 T252 390 T336 390 T404 386" fill="none" stroke="#C5F2EC" stroke-width="10" stroke-linecap="round"/>
+  <path d="M82 397 C46 428 132 466 256 466 C380 466 470 430 420 396" fill="none" stroke="#8FE3D9" stroke-width="12" stroke-linecap="round"/>
+  <path d="M148 420 C190 440 312 442 360 420" fill="none" stroke="#C5F2EC" stroke-width="10" stroke-linecap="round"/>
+</svg>
