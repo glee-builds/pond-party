@@ -412,6 +412,22 @@ h1 {
   box-shadow: 0 6px 0 rgb(0 0 0 / 0.22);
 }
 .card .art { display: block; width: 100%; height: 100%; border-radius: 12px; }
+/* the game's name, on a white band across the bottom of its picture */
+.card .name {
+  position: absolute;
+  left: 6px; right: 6px; bottom: 6px;
+  padding: 3px 2px 2px;
+  border-radius: 0 0 12px 12px;
+  background: rgb(255 255 255 / 0.94);
+  color: #12384a;
+  font-weight: 800;
+  font-size: clamp(11px, 3.7cqw, 22px);
+  line-height: 1.1;
+  text-align: center;
+  pointer-events: none;
+}
+/* a game that is off in together mode shows its "versus only" picture there instead */
+.card.off .name { display: none; }
 .card:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 rgb(0 0 0 / 0.22); }
 .closed .card { opacity: 0.4; filter: grayscale(0.8); }
 /* team mode: a "versus only" picture on games that are off, a crab on the others */

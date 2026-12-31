@@ -1,4 +1,4 @@
-// Berry grab: two animals swim around one pond and race to eat berries.
+// Berry Gobble: two animals swim around one pond and race to eat berries.
 // The round ends when the 20th berry is eaten; the higher score wins. An ordinary berry is worth 1,
 // and a lucky golden berry 3. In together mode both players are a team against a clumsy crab.
 // See docs/architecture.md for what each exported function must do.

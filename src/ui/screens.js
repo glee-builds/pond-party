@@ -8,9 +8,9 @@ import * as berry from '../games/berry.js';
 import * as hockey from '../games/hockey.js';
 
 const GAME_CARDS = [
-  { id: 'paint', label: 'Paint the pond', draw: paint.drawCard },
-  { id: 'berry', label: 'Berry grab', draw: berry.drawCard },
-  { id: 'hockey', label: 'Lily pad hockey', draw: hockey.drawCard },
+  { id: 'paint', label: 'Splash Paint', draw: paint.drawCard },
+  { id: 'berry', label: 'Berry Gobble', draw: berry.drawCard },
+  { id: 'hockey', label: 'Lily Pad Hockey', draw: hockey.drawCard },
 ];
 
 const ICON_URL = new URL('../../assets/icon.svg', import.meta.url).href;
@@ -420,7 +420,8 @@ export function createScreens(root, handlers) {
         }
         const card = tap(`card${off ? ' off' : ''}`, off ? `${g.label}, versus only` : g.label,
           () => handlers.onGame(g.id),
-          picture('art', (ctx, w, h) => { g.draw(ctx, Math.min(w, h)); }, true), badge);
+          picture('art', (ctx, w, h) => { g.draw(ctx, Math.min(w, h)); }, true),
+          el('span', { class: 'name', 'aria-hidden': 'true' }, g.label), badge);
         card.disabled = !canPick || off;
         return card;
       });

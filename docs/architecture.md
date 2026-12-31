@@ -15,9 +15,9 @@ src/net/codes.js      four-letter room codes
 src/net/relay.js      WebSocket connection to the relay
 src/net/session.js    the room: lobby, start, input, snapshots (see the comment at its top)
 src/games/common.js   helpers shared by the games
-src/games/paint.js    Paint the pond
-src/games/berry.js    Berry grab
-src/games/hockey.js   Lily pad hockey
+src/games/paint.js    Splash Paint
+src/games/berry.js    Berry Gobble
+src/games/hockey.js   Lily Pad Hockey
 tests/                one *.test.js per module, using tests/harness.js
 tools/test.sh         runs the tests
 ```
@@ -75,7 +75,7 @@ Rules for game modules:
 - No DOM access, no network, no `Date.now()` or `Math.random()` inside `create`, `step`, `snapshot`, `applySnapshot` or `bot`. Use `makeRandom(seed)` from `common.js`. That keeps the rules testable.
 - Players are told apart by pattern as well as color: player 0 is orange with spots, player 1 is purple with stripes (`PLAYER_COLORS` in `common.js`).
 - "Go easy" (`players[i].easy`) multiplies that player's speed (and hockey paddle size) by `EASY_FACTOR` from `config.js`.
-- No text is needed to play. Progress is shown with pictures. Paint the pond has a timer, drawn as a draining bar, because the owner asked for one after playing.
+- No text is needed to play. Progress is shown with pictures. Splash Paint has a timer, drawn as a draining bar, because the owner asked for one after playing.
 - Portrait phone first. The canvas can be any size from 320x560 up to a tablet in either direction; fit the field with `fitField` and fill the rest with pond water.
 
 ## Animals
@@ -123,9 +123,9 @@ The lobby has a mode, `'versus'` or `'team'` (`lobby.mode`). Either player can c
 
 Every game has an occasional lucky surprise, placed with the round's seeded random source so both devices agree and tests can repeat it. They are there so that luck, not only skill, decides some rounds.
 
-- Berry grab: a golden berry worth three.
-- Paint the pond: a rainbow bubble; the player who swims into it paints a big splash.
-- Lily pad hockey: now and then the lily pad grows giant for a few seconds, so it is easy to hit.
+- Berry Gobble: a golden berry worth three.
+- Splash Paint: a rainbow bubble; the player who swims into it paints a big splash.
+- Lily Pad Hockey: now and then the lily pad grows giant for a few seconds, so it is easy to hit.
 
 In team mode the crab never collects a surprise.
 
