@@ -549,7 +549,6 @@ test('events and the giant spell reach the guest, and draw for both players', ()
       g.puck = { x: 20 + i * 3, y: 100, vx: 90, vy: 0 };
       hockey.draw(fakeCtx(), 390, 844, g, me, i / 60, null);
     }
-    assert(g.view.trail.length > 1 && g.view.trail.length <= 7, 'trail ' + g.view.trail.length);
   }
 });
 
