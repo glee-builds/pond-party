@@ -1,5 +1,5 @@
 // Joins the pieces: menu screens, the room session, and the game loop that draws on the canvas.
-import { RELAY_URL, STEP_HZ, ANIMALS } from './config.js';
+import { RELAY_URL, STEP_HZ, ANIMALS, VERSION, APP_FILES } from './config.js';
 import { createSession } from './net/session.js';
 import { createScreens } from './ui/screens.js';
 import { drawAnimal } from './animals.js';
@@ -52,12 +52,38 @@ let lastSent = 0;          // guest: when I last sent my input
 let endSent = false;
 let dance = null;          // { winner, t, players }
 
+// The update button in the parents section. Phones keep a copy of the game's files and can go
+// on using an old copy for a while after a new version is published. This asks the website
+// which version it has; if it is newer, it fetches every file fresh and restarts the game.
+// `say` shows a line of text in the parents section. Only the game's own website is contacted.
+async function updateApp(say) {
+  const base = new URL('.', document.baseURI);
+  const fresh = (file, cache) => fetch(new URL(file, base), { cache });
+  try {
+    const res = await fresh('src/config.js', 'no-store');
+    if (!res.ok) throw new Error('not found');
+    const found = /export const VERSION = (\d+);/.exec(await res.text());
+    const newest = found ? Number(found[1]) : NaN;
+    if (!Number.isFinite(newest)) throw new Error('no version');
+    if (newest <= VERSION) { say(`You have the newest version (${VERSION}).`); return; }
+    say(`Getting version ${newest}…`);
+    // 'reload' replaces the phone's saved copy of each file with the one from the website.
+    const got = await Promise.all(APP_FILES.map((file) => fresh(file, 'reload')));
+    if (got.some((r) => !r.ok)) throw new Error('missing file');
+    location.reload();
+  } catch (e) {
+    say('Could not check. Is this device online?');
+  }
+}
+
 const screens = createScreens(document.getElementById('ui'), {
   onHost: startHosting,
   onJoin() { phase = 'join'; screens.showJoin({}); },
   onCode: joinRoom,
   onSolo() { newSession(); session.solo(); },
   onAnimal(id) { profile.animal = id; saveProfile(); if (session) session.setProfile({ animal: id }); },
+  getEasy() { return profile.easy === true; },
+  onUpdate: updateApp,
   onEasy(on) { profile.easy = on === true; saveProfile(); if (session) session.setProfile({ easy: profile.easy }); },
   onGame(id) { if (session) session.pickGame(id); },
   onMode(mode) { if (session) session.setMode(mode); },

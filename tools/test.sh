@@ -9,4 +9,12 @@ for f in tests/*.test.js; do
   else "$JSC" -m "$f" || fail=1
   fi
 done
+# The update button fetches every file in APP_FILES (src/config.js). Make sure none is missing.
+echo "== APP_FILES matches the files on disk"
+for f in index.html styles.css manifest.webmanifest $(find src -name '*.js' | sort); do
+  grep -q "'$f'" src/config.js || { echo "FAIL $f is not in APP_FILES"; fail=1; }
+done
+for f in $(sed -n "/APP_FILES = \\[/,/\\];/p" src/config.js | sed -n "s/.*'\\(.*\\)'.*/\\1/p"); do
+  [ -f "$f" ] || { echo "FAIL APP_FILES lists $f, which does not exist"; fail=1; }
+done
 exit $fail

@@ -304,8 +304,8 @@ h1 {
 /* ---------- lobby ---------- */
 
 .lobby { gap: max(6px, 1.5cqh); }
-.lobby nav { position: absolute; top: 0; left: 0; z-index: 1; pointer-events: none; }
-.lobby nav button { pointer-events: auto; }
+.lobby nav, .home nav { position: absolute; top: 0; left: 0; z-index: 1; pointer-events: none; }
+.lobby nav button, .home nav button { pointer-events: auto; }
 
 .players {
   flex: 1 1 0;
@@ -555,6 +555,26 @@ h1 {
   border-radius: 22px;
   background: var(--white);
 }
+.panel h2 { margin: 0; font-size: 22px; color: #12384a; }
+.update {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--leaf-dark);
+  color: var(--white);
+  font-weight: 800;
+  font-size: 18px;
+  box-shadow: 0 4px 0 rgb(0 0 0 / 0.2);
+}
+.update:disabled { opacity: 0.6; }
+.update-pic { font-size: 26px; line-height: 1; }
+.update-status { margin: -6px 0 0; min-height: 1.3em; font-weight: 700; font-size: 16px; color: #12384a; text-align: center; }
+.hint { margin: -10px 0 0; font-size: 14px; color: #4b6472; text-align: center; }
 .switch {
   display: flex;
   align-items: center;

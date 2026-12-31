@@ -104,7 +104,7 @@ showPlaying()                   // hides the menus, leaves a small exit button i
 showNotice(kind)                // 'lost' | 'hostleft' | 'unreachable': a picture notice with one OK button
 ```
 
-handlers: `onHost()`, `onJoin()` (open the pad), `onCode(code)`, `onSolo()`, `onAnimal(id)`, `onGame(id)`, `onMode('versus' | 'team')`, `onEasy(boolean)`, `onBack()` (leave the room / go home).
+handlers: `onHost()`, `onJoin()` (open the pad), `onCode(code)`, `onSolo()`, `onAnimal(id)`, `onGame(id)`, `onMode('versus' | 'team')`, `onEasy(boolean)`, `getEasy()` (the saved switch, for the home screen), `onUpdate(say)` (look for a newer version; `say(text)` shows a line in the parents section), `onBack()` (leave the room / go home).
 
 The "go easy" switch sits behind a small gear that must be held for two seconds.
 
@@ -136,3 +136,7 @@ There is no sound, so good moments are shown: the animal chomps and grins when i
 ## End screen tally
 
 Each game exports `finalScores(state)`, returning `{ players: [a, b], crab: number | null }`. `main.js` calls it on both devices when the round ends (the guest already holds the final snapshot) and draws the tally.
+
+## Parents section and updating
+
+The gear on the home screen and in the lobby must be held for two seconds. It opens the parents section: the update button, the version, and the go-easy switch. `updateApp` in `main.js` fetches `src/config.js` without the cache, reads `VERSION`, and if it is higher than the running one fetches every file in `APP_FILES` with `cache: 'reload'` and reloads the page.

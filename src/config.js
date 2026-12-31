@@ -21,3 +21,26 @@ export const EASY_FACTOR = 0.7;
 export const MODES = ['versus', 'team'];
 // Games that can be played in team mode. Hockey is versus only.
 export const TEAM_GAMES = ['paint', 'berry'];
+
+// The version shown in the parents section. Raise it by one in every change to the app, so the
+// update button can tell a newer copy from the one that is running.
+export const VERSION = 6;
+
+// Every file the app loads. The update button fetches each one fresh before reloading.
+// `tools/test.sh` checks this list against the files on disk.
+export const APP_FILES = [
+  'index.html',
+  'styles.css',
+  'manifest.webmanifest',
+  'src/main.js',
+  'src/config.js',
+  'src/animals.js',
+  'src/ui/screens.js',
+  'src/net/codes.js',
+  'src/net/relay.js',
+  'src/net/session.js',
+  'src/games/common.js',
+  'src/games/paint.js',
+  'src/games/berry.js',
+  'src/games/hockey.js',
+];

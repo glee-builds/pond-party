@@ -15,6 +15,7 @@ Shared rules for all coding projects are in `../CLAUDE.md`, and they apply here.
 - **Network:** one allowed outside connection, the room relay in `src/config.js`. No analytics, fonts, CDNs or other requests.
 - **Testing:** `tests/*.test.js` use `tests/harness.js`. Run all with `sh tools/test.sh` (uses Node if present, else macOS `jsc`).
 - **No sound.**
+- **Version:** raise `VERSION` in `src/config.js` by one in every pull request that changes the app, and keep `APP_FILES` there complete (the tests check it). The update button in the parents section depends on both.
 
 ## Design rules
 

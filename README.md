@@ -12,6 +12,10 @@ A switch in the lobby chooses between playing against each other and playing tog
 
 No sound, no reading needed, no accounts, no ads.
 
+## Getting the newest version
+
+Hold the gear on the first screen for two seconds to open the parents section, then tap **Update the game**. Do this on both devices.
+
 ## Run it on your computer
 
 ```

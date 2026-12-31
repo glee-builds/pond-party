@@ -1,6 +1,6 @@
 // The menu screens. Every show* call replaces what is inside `root`.
 // The contract is in docs/architecture.md, "Screens".
-import { ANIMALS, MODES, TEAM_GAMES } from '../config.js';
+import { ANIMALS, MODES, TEAM_GAMES, VERSION } from '../config.js';
 import { CODE_ALPHABET } from '../net/codes.js';
 import { drawAnimal } from '../animals.js';
 import * as paint from '../games/paint.js';
@@ -240,19 +240,61 @@ export function createScreens(root, handlers) {
     return b;
   }
 
+  // ---- for parents ----
+
+  // The parents section: a panel behind a gear that must be held for two seconds, so a small
+  // finger does not open it by accident. It holds the update button and the "go easy" switch.
+  // Used on the home screen and in the lobby. Returns { gear, panel, setEasy }.
+  function parentsSection() {
+    const knob = el('span', { class: 'knob' }, PICTURES.check());
+    const easy = tap('switch', 'Go easy on this device', () => {
+      const on = easy.getAttribute('aria-checked') !== 'true';
+      easy.setAttribute('aria-checked', String(on));
+      handlers.onEasy(on);
+    }, el('span', { class: 'turtle', 'aria-hidden': 'true' }, '🐢'),
+      el('span', {}, 'Go easy on this device'),
+      el('span', { class: 'track', 'aria-hidden': 'true' }, knob));
+    easy.setAttribute('role', 'switch');
+    const setEasy = (on) => easy.setAttribute('aria-checked', String(!!on));
+    setEasy(typeof handlers.getEasy === 'function' && handlers.getEasy());
+
+    // The update button asks main.js to look for a newer version. `say` shows what happened.
+    const status = el('p', { class: 'update-status', role: 'status' }, `Version ${VERSION}`);
+    const say = (text) => { status.textContent = text; };
+    const update = tap('update', 'Update the game', async () => {
+      if (update.disabled || typeof handlers.onUpdate !== 'function') return;
+      update.disabled = true;
+      say('Looking for a newer version…');
+      try { await handlers.onUpdate(say); } finally { update.disabled = false; }
+    }, el('span', { class: 'update-pic', 'aria-hidden': 'true' }, '⟳'), el('span', {}, 'Update the game'));
+
+    const panel = el('div', { class: 'overlay', role: 'dialog', 'aria-label': 'For parents' },
+      el('div', { class: 'panel' },
+        el('h2', {}, 'For parents'),
+        update, status,
+        el('p', { class: 'hint' }, 'Update both devices so they can play together.'),
+        easy,
+        tap('round close', 'Close', () => { panel.hidden = true; }, PICTURES.close())));
+    panel.hidden = true;
+    const gear = holdButton('round gear', 'For parents', 2000, () => { say(`Version ${VERSION}`); panel.hidden = false; }, PICTURES.gear());
+    return { gear, panel, setEasy };
+  }
+
   // ---- home ----
 
   function showHome() {
     picks = [];
     const solo = el('span', { class: 'solo-pic' }, animalPicture('frog'));
+    const parents = parentsSection();
     setScreen('home', screen('home',
+      el('nav', {}, el('span', {}), parents.gear),
       el('header', {},
         el('img', { src: ICON_URL, alt: '', class: 'logo', draggable: 'false' }),
         el('h1', {}, 'Pond Party')),
       el('div', { class: 'home-main' },
         tap('pad big', 'Make a room', () => handlers.onHost(), PICTURES.makeRoom(), el('small', {}, 'Make a room')),
         tap('pad big', 'Join a room', () => handlers.onJoin(), PICTURES.joinRoom(), el('small', {}, 'Join a room'))),
-      tap('pad solo', 'Play alone', () => handlers.onSolo(), solo, el('small', {}, 'Play alone'))));
+      tap('pad solo', 'Play alone', () => handlers.onSolo(), solo, el('small', {}, 'Play alone'))), parents.panel);
     startPainting();
   }
 
@@ -343,22 +385,8 @@ export function createScreens(root, handlers) {
     const games = el('div', { class: 'games' });
     let lobby = null, me = 0, shown = '';
 
-    // the grown-up panel, behind the gear
-    const knob = el('span', { class: 'knob' }, PICTURES.check());
-    const easy = tap('switch', 'Go easy on this device', () => {
-      const on = easy.getAttribute('aria-checked') !== 'true';
-      easy.setAttribute('aria-checked', String(on));
-      handlers.onEasy(on);
-    }, el('span', { class: 'turtle', 'aria-hidden': 'true' }, '🐢'),
-      el('span', {}, 'Go easy on this device'),
-      el('span', { class: 'track', 'aria-hidden': 'true' }, knob));
-    easy.setAttribute('role', 'switch');
-    const panel = el('div', { class: 'overlay', role: 'dialog', 'aria-label': 'Grown-up settings' },
-      el('div', { class: 'panel' }, easy,
-        tap('round close', 'Close', () => { panel.hidden = true; }, PICTURES.close())));
-    panel.hidden = true;
-
-    const gear = holdButton('round gear', 'Grown-up settings', 2000, () => { panel.hidden = false; }, PICTURES.gear());
+    // the parents section, behind the gear
+    const { gear, panel, setEasy } = parentsSection();
 
     // The two mode buttons are made once; fill() only moves the ring and tick.
     const modeButtons = MODES.map((mode) => {
@@ -438,7 +466,7 @@ export function createScreens(root, handlers) {
         shown = key;
         lobby = nextLobby;
         me = nextMe;
-        easy.setAttribute('aria-checked', String(!!lobby.players[me].easy));
+        setEasy(lobby.players[me].easy);
         fill(canPick);
         startPainting();
       },
