@@ -372,6 +372,28 @@ h1 {
 .tick .pic { stroke-width: 7; }
 
 /* the two-way switch: play against each other, or together against the crab */
+/* the computer player's level, when playing alone: one, two or three stars */
+.levels { flex: none; display: flex; justify-content: center; gap: max(8px, 2cqw); width: 100%; }
+.levels[hidden] { display: none; }
+.level {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: min(27cqw, 120px);
+  min-height: 48px;
+  padding: 2px 6px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.55);
+  color: #12384a;
+  font-weight: 800;
+  line-height: 1.05;
+}
+.level .stars { font-size: 18px; letter-spacing: 1px; color: #c88a00; }
+.level small { font-size: 12px; }
+/* the chosen level: white with a ring, like the chosen way to play */
+.level.on { background: var(--white); box-shadow: 0 0 0 3px var(--ink), 0 0 0 6px var(--sun); }
+
 .modes {
   flex: none;
   display: flex;
@@ -482,8 +504,8 @@ h1 {
   .lobby {
     display: grid;
     grid-template-columns: auto auto;
-    grid-template-rows: minmax(0, 1fr) auto auto;
-    grid-template-areas: "players players" "animals animals" "modes games";
+    grid-template-rows: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "players players" "animals animals" "levels levels" "modes games";
     justify-content: center;
     justify-items: center;
     align-items: center;
@@ -492,6 +514,7 @@ h1 {
   .players { grid-area: players; align-self: stretch; }
   .animals { grid-area: animals; }
   .modes { grid-area: modes; width: auto; }
+  .levels { grid-area: levels; }
   .games { grid-area: games; width: auto; }
 }
 @container (min-width: 700px) and (min-height: 620px) {

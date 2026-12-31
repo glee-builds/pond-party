@@ -395,7 +395,16 @@ export function toInput(px, py, w, h, me) {
 }
 
 // A gentle goalie. It only ever asks for a spot a little way from where it is, which keeps it slow.
-export function bot(state, me, time) {
+// `level` is 'easy', 'medium' or 'hard' (anything else means medium): how fast the paddle moves
+// and how far its aim sways.
+const BOT_SKILL = {
+  easy: { speed: 0.6, sway: 12 },
+  medium: { speed: 1, sway: 7 },
+  hard: { speed: 1.75, sway: 3 },
+};
+
+export function bot(state, me, time, level) {
+  const skill = BOT_SKILL[level] || BOT_SKILL.medium;
   const i = me === 1 ? 1 : 0;
   const back = goalward(i);
   const p = state.paddles[i], puck = state.puck;
@@ -404,7 +413,7 @@ export function bot(state, me, time) {
   const extra = r - PUCK_R; // stand farther off a giant pad
   const mine = state.pause === 0 && (puck.y - MID) * back > -r;
   // A slow sway so its aim is never perfect.
-  const sway = Math.sin(num(time, 0) * 1.7 + i) * 7;
+  const sway = Math.sin(num(time, 0) * 1.7 + i) * skill.sway;
   let tx = W / 2 + (puck.x - W / 2) * 0.4 + sway;
   let ty = home;
   if (mine) {
@@ -420,7 +429,8 @@ export function bot(state, me, time) {
   const want = clampToHalf(i, tx, ty, paddleRadius(state.players[i]));
   const next = { x: p.x, y: p.y };
   // A touch keener on a giant pad, because it is such an inviting target.
-  moveToward(next, want.x, want.y, state.giant > 0 ? BOT_SPEED * 1.15 : BOT_SPEED, 1 / 30);
+  const speed = BOT_SPEED * skill.speed;
+  moveToward(next, want.x, want.y, state.giant > 0 ? speed * 1.15 : speed, 1 / 30);
   return { x: next.x, y: next.y, down: true };
 }
 

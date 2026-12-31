@@ -10,6 +10,8 @@ Each game has an occasional lucky surprise: a golden berry worth three, a rainbo
 
 A switch in the lobby chooses between playing against each other and playing together against a clumsy computer crab (painting and berries).
 
+Playing alone, pick how good the computer player is: one, two or three stars.
+
 No sound, no reading needed, no accounts, no ads.
 
 ## Daily play limit

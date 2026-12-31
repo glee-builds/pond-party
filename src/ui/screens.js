@@ -1,6 +1,6 @@
 // The menu screens. Every show* call replaces what is inside `root`.
 // The contract is in docs/architecture.md, "Screens".
-import { ANIMALS, MODES, TEAM_GAMES, VERSION } from '../config.js';
+import { ANIMALS, MODES, TEAM_GAMES, VERSION, BOT_LEVELS } from '../config.js';
 import { CODE_ALPHABET } from '../net/codes.js';
 import { drawAnimal } from '../animals.js';
 import * as paint from '../games/paint.js';
@@ -462,6 +462,10 @@ export function createScreens(root, handlers) {
     const players = el('div', { class: 'players' });
     const animals = el('div', { class: 'animals' });
     const modes = el('div', { class: 'modes', role: 'radiogroup', 'aria-label': 'Way to play' });
+    // Playing alone only: how good the computer player is. One, two or three stars.
+    const levels = el('div', { class: 'levels', role: 'radiogroup', 'aria-label': 'Computer player level' });
+    const LEVEL_NAMES = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+    let bot = null;
     const games = el('div', { class: 'games' });
     let lobby = null, me = 0, shown = '';
 
@@ -482,7 +486,7 @@ export function createScreens(root, handlers) {
     modes.append(...modeButtons);
 
     setScreen('lobby', screen('lobby',
-      el('nav', {}, backButton(), gear), players, animals, modes, games), panel);
+      el('nav', {}, backButton(), gear), players, animals, levels, modes, games), panel);
 
     function fillPlayer(p, i) {
       const mine = i === me;
@@ -504,6 +508,18 @@ export function createScreens(root, handlers) {
         const b = tap(`choice${on ? ' on' : ''}`, id, () => handlers.onAnimal(id),
           animalPicture(id), on ? el('span', { class: 'tick' }, PICTURES.check()) : null);
         b.setAttribute('aria-pressed', String(on));
+        return b;
+      }));
+
+      levels.hidden = !bot;
+      levels.replaceChildren(...(bot ? BOT_LEVELS : []).map((level, i) => {
+        const on = level === bot;
+        const b = tap(`level${on ? ' on' : ''}`, `Computer player: ${LEVEL_NAMES[level]}`,
+          () => { if (typeof handlers.onBotLevel === 'function') handlers.onBotLevel(level); },
+          el('span', { class: 'stars', 'aria-hidden': 'true' }, '★'.repeat(i + 1)),
+          el('small', { 'aria-hidden': 'true' }, LEVEL_NAMES[level]));
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', String(on));
         return b;
       }));
 
@@ -539,13 +555,14 @@ export function createScreens(root, handlers) {
     }
 
     lobbyView = {
-      update(nextLobby, nextMe, canPick) {
+      update(nextLobby, nextMe, canPick, nextBot) {
         // Nothing changed? Leave the buttons alone so a tap in progress is not lost.
-        const key = JSON.stringify([nextLobby, nextMe, canPick]);
+        const key = JSON.stringify([nextLobby, nextMe, canPick, nextBot]);
         if (key === shown) return;
         shown = key;
         lobby = nextLobby;
         me = nextMe;
+        bot = BOT_LEVELS.includes(nextBot) ? nextBot : null;
         setEasy(lobby.players[me].easy);
         fill(canPick);
         startPainting();
@@ -553,12 +570,13 @@ export function createScreens(root, handlers) {
     };
   }
 
-  function showLobby(lobby, me, canPick) {
+  // `bot` is the computer player's level when playing alone, otherwise null.
+  function showLobby(lobby, me, canPick, bot = null) {
     lastLobby = lobby;
     lastMe = me;
     // The gear and panel stay put between updates, so an open panel survives.
     if (current !== 'lobby') buildLobby();
-    lobbyView.update(lobby, me, canPick);
+    lobbyView.update(lobby, me, canPick, bot);
   }
 
   // ---- playing ----

@@ -144,3 +144,7 @@ Tapping the gear on the home screen or in the lobby asks a times-table question 
 ## Daily play limit
 
 Rules are in `src/limit.js` (pure, tested in `tests/limit.test.js`). `main.js` keeps the record in `localStorage` under `pond-party-limit`, adds play time each frame while a round is running, and checks the limit whenever the player would return to the menus: `goHome()` shows `screens.showDone()` instead of the home screen, and after a round the device leaves its room. The parents section reads and changes the limit through the handlers `getLimit()`, `onLimit(minutes)`, `onMoreTime()` and `onParentsClosed()`.
+
+## Computer player levels
+
+`bot(state, me, time, level)` takes an optional fourth argument, `'easy'`, `'medium'` or `'hard'` (`BOT_LEVELS` in `src/config.js`; anything else means medium). Each game keeps its own small `BOT_SKILL` table. `main.js` saves the chosen level in the profile and passes it on; `showLobby(lobby, me, canPick, bot)` shows the three-star chooser when `bot` is a level (playing alone) and hides it when it is null. `tests/bots.test.js` checks that a harder level beats an easier one in every game.
