@@ -1,5 +1,6 @@
 // Paint the pond. Both players see the same whole pond and swim after their finger, leaving a
-// wide trail of their own color. When nearly all of the pond is painted, the bigger share wins.
+// wide trail of their own color. When the time bar runs out (or no water is left), a count-up
+// shows who painted more squares.
 
 import { EASY_FACTOR } from '../config.js';
 import { clamp, moveToward, fitField, PLAYER_COLORS, PLAYER_LIGHT, POND } from './common.js';
@@ -20,8 +21,16 @@ const CELLS = COLS * ROWS;
 const ANIMAL_R = 7;
 const BRUSH_R = 11;
 const SPEED = 70; // units per second
-const END_SHARE = 0.92;
-const END_COUNT = Math.ceil(CELLS * END_SHARE);
+const ROUND_SECONDS = 40;
+const HURRY_SECONDS = 5; // the time bar changes shape for this long at the end
+
+// The count-up takes the same total time whatever the scores are. Both bars climb together to
+// the smaller score, then the bigger one goes on alone. Giving that last part a fixed time
+// means a one-square difference is just as exciting as a big one.
+const TOGETHER_SECONDS = 1.5; // both bars growing
+const AHEAD_SECONDS = 0.8; // only the bigger bar growing
+const CHEER_AT = TOGETHER_SECONDS + AHEAD_SECONDS;
+const TALLY_SECONDS = 3.5; // what is left after CHEER_AT is the sparkle and a short hold
 const MAX_DT = 0.1; // a long pause must not let an animal jump and leave gaps in its trail
 
 // Where each cell's middle is. Worked out once so no loop has to redo it.
@@ -44,6 +53,9 @@ export function create(opts) {
     players: [player(0, FIELD_H - 20), player(1, 20)],
     grid: new Array(CELLS).fill(0), // 0 = water, 1 = player 0, 2 = player 1
     tick: 0,
+    phase: 'play', // then 'tally' while the count-up plays
+    timeLeft: ROUND_SECONDS,
+    tallyT: 0, // seconds into the count-up
     over: false,
     winner: -1,
     brain: [null, null], // what the computer player is aiming for
@@ -71,11 +83,16 @@ export function step(state, inputs, dt) {
   if (state.over || !Number.isFinite(dt) || dt <= 0) return;
   const t = Math.min(dt, MAX_DT);
   state.tick++;
+  if (state.phase === 'tally') { stepTally(state, t); return; }
+
+  // The clock waits for the first touch, so nobody loses time before they are ready.
+  let ticking = state.timeLeft < ROUND_SECONDS;
   // Take turns going first, so neither player always ends up on top where trails cross.
   for (let n = 0; n < 2; n++) {
     const i = (state.tick + n) % 2;
     const input = inputs && inputs[i];
     if (!input || !Number.isFinite(input.x) || !Number.isFinite(input.y)) continue;
+    ticking = true;
     const p = state.players[i];
     const speed = SPEED * (p.easy ? EASY_FACTOR : 1);
     // Only a swimming animal paints, so two resting animals do not flicker over each other.
@@ -83,11 +100,27 @@ export function step(state, inputs, dt) {
       paintAround(state.grid, p, i + 1);
     }
   }
+  if (ticking) state.timeLeft -= t;
+  // The tiny margin absorbs rounding from adding up many small steps.
+  if (state.timeLeft < 1e-6) state.timeLeft = 0;
+  if (state.timeLeft === 0 || count(state.grid, 0) === 0) state.phase = 'tally';
+}
+
+function stepTally(state, t) {
+  state.tallyT += t;
+  if (state.tallyT < TALLY_SECONDS - 1e-6) return;
+  state.tallyT = TALLY_SECONDS;
   const one = count(state.grid, 1), two = count(state.grid, 2);
-  if (one + two >= END_COUNT) {
-    state.over = true;
-    state.winner = one === two ? -1 : one > two ? 0 : 1;
-  }
+  state.over = true;
+  state.winner = one === two ? -1 : one > two ? 0 : 1;
+}
+
+// How high the counting has got after `t` seconds. A player's bar shows this, or their own
+// score if that is smaller, so both grow at the same rate and the smaller one stops first.
+function countSoFar(one, two, t) {
+  const low = Math.min(one, two), high = Math.max(one, two);
+  if (t < TOGETHER_SECONDS) return low * clamp(t / TOGETHER_SECONDS, 0, 1);
+  return low + (high - low) * clamp((t - TOGETHER_SECONDS) / AHEAD_SECONDS, 0, 1);
 }
 
 function count(grid, color) {
@@ -99,11 +132,15 @@ function count(grid, color) {
 // ---------- network ----------
 
 const round1 = (v) => Math.round(v * 10) / 10;
+const round2 = (v) => Math.round(v * 100) / 100;
 
 export function snapshot(state) {
   return {
     p: state.players.map((p) => [round1(p.x), round1(p.y)]),
     g: state.grid.join(''),
+    phase: state.phase,
+    left: round2(state.timeLeft),
+    tally: round2(state.tallyT),
     over: state.over,
     winner: state.winner,
   };
@@ -114,9 +151,10 @@ const isPoint = (a) => Array.isArray(a) && a.length === 2 && Number.isFinite(a[0
 export function applySnapshot(state, snap) {
   // Check everything first: a damaged message is ignored as a whole, never half applied.
   if (!snap || typeof snap !== 'object') return;
-  const { p, g, over, winner } = snap;
+  const { p, g, phase, left, tally, over, winner } = snap;
   if (!Array.isArray(p) || p.length !== 2 || !isPoint(p[0]) || !isPoint(p[1])) return;
   if (typeof g !== 'string' || g.length !== CELLS || !/^[012]+$/.test(g)) return;
+  if ((phase !== 'play' && phase !== 'tally') || !Number.isFinite(left) || !Number.isFinite(tally)) return;
   if (typeof over !== 'boolean' || (winner !== -1 && winner !== 0 && winner !== 1)) return;
 
   for (let i = 0; i < 2; i++) {
@@ -124,17 +162,24 @@ export function applySnapshot(state, snap) {
     state.players[i].y = inPondY(p[i][1]);
   }
   for (let i = 0; i < CELLS; i++) state.grid[i] = g.charCodeAt(i) - 48; // 48 is '0'
+  state.phase = phase;
+  state.timeLeft = clamp(left, 0, ROUND_SECONDS);
+  state.tallyT = clamp(tally, 0, TALLY_SECONDS);
   state.over = over;
   state.winner = winner;
 }
 
 // ---------- screen layout and input ----------
 
-// Where the pond and the share bar go. draw() and toInput() both use this, so they always agree.
+// Where the pond, the share bar and the time bar go. draw() and toInput() both use this, so they always agree.
 function layout(w, h) {
   const barH = clamp(h * 0.07, 36, 64);
-  const fit = fitField(w, h - barH, FIELD_W, FIELD_H, 4);
-  return { barH, scale: fit.scale, ox: fit.ox, oy: fit.oy + barH };
+  const timeH = clamp(h * 0.04, 24, 34); // its own row, under the share bar
+  const top = barH + timeH;
+  const fit = fitField(w, h - top, FIELD_W, FIELD_H, 4);
+  // The top strip is kept clear of the corners, where the exit button sits.
+  const stripW = Math.min(w - 112, 520);
+  return { barH, timeH, stripW, stripX: (w - stripW) / 2, scale: fit.scale, ox: fit.ox, oy: fit.oy + top };
 }
 
 export function toInput(px, py, w, h, me) {
@@ -175,6 +220,7 @@ function pickCell(state, me, time) {
 
 export function bot(state, me, time) {
   const p = state.players[me];
+  if (state.phase === 'tally') return { x: p.x, y: p.y, down: true };
   let aim = state.brain[me];
   const stale = !aim || time < aim.since || time - aim.since >= BOT_KEEP || state.grid[aim.cell] === me + 1;
   if (stale) aim = state.brain[me] = { cell: pickCell(state, me, time), since: time };
@@ -242,11 +288,8 @@ function drawSparkles(ctx, grid, time) {
 }
 
 // The bar at the top: orange grows from the left, purple from the right, water is what's left.
-function drawShareBar(ctx, w, barH, state, time) {
+function drawShareBar(ctx, { barH, stripX: left, stripW: width }, state, time) {
   const head = barH * 0.4;
-  // Leave room at the sides for the corner buttons.
-  const width = Math.min(w - 112, 520);
-  const left = (w - width) / 2;
   const x = left + head * 2;
   const len = width - head * 4;
   const y = barH * 0.25, h = barH * 0.5;
@@ -286,15 +329,159 @@ function drawShareBar(ctx, w, barH, state, time) {
   }
 }
 
+// A star with `points` spikes, added to the current path.
+function star(ctx, x, y, r, points, turn = 0) {
+  for (let k = 0; k < points * 2; k++) {
+    const a = turn + (k * Math.PI) / points;
+    const d = k % 2 === 0 ? r : r * 0.5;
+    const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
+    if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+// A strip from x0 to x1 with saw teeth along the top and bottom.
+function jagged(ctx, x0, x1, mid, half) {
+  const tooth = half * 1.1;
+  const n = Math.max(1, Math.round((x1 - x0) / tooth));
+  const step = (x1 - x0) / n;
+  ctx.beginPath();
+  ctx.moveTo(x0, mid - half * 0.55);
+  for (let k = 0; k < n; k++) {
+    ctx.lineTo(x0 + (k + 0.5) * step, mid - half);
+    ctx.lineTo(x0 + (k + 1) * step, mid - half * 0.55);
+  }
+  ctx.lineTo(x1, mid + half * 0.55);
+  for (let k = n; k > 0; k--) {
+    ctx.lineTo(x0 + (k - 0.5) * step, mid + half);
+    ctx.lineTo(x0 + (k - 1) * step, mid + half * 0.55);
+  }
+  ctx.closePath();
+}
+
+// The time left, as a bar that drains from the right with a sun riding on its end. In the last
+// seconds it grows saw teeth, the sun turns into a spiky star and both pulse gently, so the
+// change shows even without telling the colors apart.
+function drawTimeBar(ctx, { barH, timeH, stripX, stripW }, timeLeft, time) {
+  const hurry = timeLeft > 0 && timeLeft <= HURRY_SECONDS;
+  const beat = hurry ? 1 + Math.sin(time * 7) * 0.12 : 1;
+  const half = timeH * 0.26 * beat;
+  const knob = timeH * 0.42 * beat;
+  const x = stripX + knob, len = stripW - knob * 2;
+  const mid = barH + timeH * 0.45;
+  const end = x + len * clamp(timeLeft / ROUND_SECONDS, 0, 1);
+
+  // The empty track shows how much there was.
+  ctx.fillStyle = 'rgba(10, 50, 80, 0.45)';
+  if (hurry) jagged(ctx, x, x + len, mid, half);
+  else { ctx.beginPath(); ctx.rect(x, mid - half, len, half * 2); }
+  ctx.fill();
+
+  ctx.fillStyle = hurry ? '#ff5470' : '#ffd84d';
+  if (end > x) {
+    if (hurry) jagged(ctx, x, end, mid, half);
+    else { ctx.beginPath(); ctx.rect(x, mid - half, end - x, half * 2); }
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (hurry) star(ctx, end, mid, knob * 1.35, 8, time);
+  else dot(ctx, end, mid, knob);
+  ctx.fill();
+  ctx.stroke();
+}
+
+// One upright bar of the count-up, in its player's color and pattern.
+function drawTallyBar(ctx, who, x, bottom, width, height) {
+  if (height <= 0) return;
+  const top = bottom - height;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, top, width, height);
+  ctx.fillStyle = PLAYER_COLORS[who];
+  ctx.fill();
+  ctx.clip();
+  const gap = width / 3;
+  ctx.fillStyle = PLAYER_LIGHT[who];
+  ctx.strokeStyle = PLAYER_LIGHT[who];
+  ctx.lineWidth = gap * 0.3;
+  ctx.beginPath();
+  // The pattern is anchored at the bottom, so it stays still while the bar grows.
+  if (who === 0) {
+    for (let row = 0; row * gap < height + gap; row++) {
+      for (let c = 0; c < 4; c++) dot(ctx, x + (c + (row % 2 ? 0 : 0.5)) * gap, bottom - (row + 0.5) * gap, gap * 0.2);
+    }
+    ctx.fill();
+  } else {
+    for (let y = bottom; y > top - width; y -= gap) { ctx.moveTo(x, y + width); ctx.lineTo(x + width, y); }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// The count-up panel, over the middle of the painted pond.
+function drawTally(ctx, { scale, ox, oy }, state, t, time) {
+  const pondW = FIELD_W * scale, pondH = FIELD_H * scale;
+  const pw = Math.min(pondW * 0.86, 380), ph = Math.min(pondH * 0.72, 480);
+  const px = ox + (pondW - pw) / 2, py = oy + (pondH - ph) / 2;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(px, py, pw, ph);
+  ctx.strokeStyle = POND.deep;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(px, py, pw, ph);
+
+  const scores = [count(state.grid, 1), count(state.grid, 2)];
+  const best = Math.max(scores[0], scores[1], 1);
+  const now = countSoFar(scores[0], scores[1], t);
+  const cheering = t >= CHEER_AT;
+
+  const r = Math.min(pw * 0.13, ph * 0.1);
+  const barW = pw * 0.24;
+  const numberH = Math.min(pw * 0.12, 40);
+  const bottom = py + ph - r * 2.9; // room below for the animals and the winner's crown
+  const tallest = bottom - py - numberH * 2.1;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `bold ${numberH}px system-ui, sans-serif`;
+  for (let i = 0; i < 2; i++) {
+    const cx = px + pw * (i === 0 ? 0.28 : 0.72);
+    const shown = Math.min(scores[i], now);
+    const won = cheering && scores[i] >= scores[1 - i]; // both, when it is a tie
+    const hop = won ? Math.abs(Math.sin((t - CHEER_AT) * 7)) * r * 0.35 : 0;
+    const height = tallest * shown / best;
+
+    drawTallyBar(ctx, i, cx - barW / 2, bottom, barW, height);
+    ctx.fillStyle = '#12405c';
+    ctx.fillText(String(Math.round(shown)), cx, bottom - height - numberH * 0.35 - hop * 0.5);
+    drawAnimal(ctx, state.players[i].animal, cx, bottom + r * 1.8 - hop, r, { player: i, bob: time, crown: won });
+
+    if (won) {
+      // Sparkles either side of the winning bar's top.
+      ctx.fillStyle = '#f5b300';
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const side = k % 2 === 0 ? -1 : 1;
+        const size = r * (0.22 + 0.16 * Math.abs(Math.sin(time * 6 + k * 1.7)));
+        star(ctx, cx + side * barW * (0.72 + (k % 3) * 0.1), bottom - height + (k - 1) * r * 0.55, size, 4);
+      }
+      ctx.fill();
+    }
+  }
+}
+
 // Positions on screen ease toward the latest known ones, so the guest (who hears from the
 // host only now and then) still sees smooth swimming.
 function updateView(state, time) {
   if (!state.view || time < state.view.time) {
-    state.view = { time, at: state.players.map((p) => ({ x: p.x, y: p.y, flip: false })) };
+    state.view = { time, tally: state.tallyT, at: state.players.map((p) => ({ x: p.x, y: p.y, flip: false })) };
   }
   const view = state.view;
   const ease = 1 - Math.exp(-15 * Math.min(time - view.time, MAX_DT));
   view.time = time;
+  view.tally += (state.tallyT - view.tally) * ease; // the guest's bars grow smoothly too
   for (let i = 0; i < 2; i++) {
     const p = state.players[i], at = view.at[i];
     // Turn to face the way it is going, ignoring tiny wiggles.
@@ -306,7 +493,8 @@ function updateView(state, time) {
 }
 
 export function draw(ctx, w, h, state, me, time, localInput) {
-  const { barH, scale, ox, oy } = layout(w, h);
+  const spot = layout(w, h);
+  const { scale, ox, oy } = spot;
   const view = updateView(state, time);
 
   ctx.fillStyle = POND.water;
@@ -330,17 +518,16 @@ export function draw(ctx, w, h, state, me, time, localInput) {
   for (let n = 0; n < 2; n++) {
     const i = n === 0 ? 1 - me : me;
     const at = view.at[i];
-    // At the end both animals hop.
-    const hop = state.over ? Math.abs(Math.sin(time * 6 + i * 1.5)) * 4 : 0;
-    drawAnimal(ctx, state.players[i].animal, ox + at.x * scale, oy + (at.y - hop) * scale, ANIMAL_R * scale, {
+    drawAnimal(ctx, state.players[i].animal, ox + at.x * scale, oy + at.y * scale, ANIMAL_R * scale, {
       player: i,
       bob: time,
       flip: at.flip,
-      crown: state.over && state.winner === i,
     });
   }
 
-  drawShareBar(ctx, w, barH, state, time);
+  drawShareBar(ctx, spot, state, time);
+  drawTimeBar(ctx, spot, state.timeLeft, time);
+  if (state.phase === 'tally') drawTally(ctx, spot, state, view.tally, time);
 }
 
 // One wavy brush stroke across the card, with its player's pattern on it.
