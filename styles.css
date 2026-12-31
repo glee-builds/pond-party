@@ -203,7 +203,8 @@ h1 {
   border-radius: 18px;
   background: var(--white);
   box-shadow: 0 6px 0 rgb(0 0 0 / 0.2);
-  font-size: min(15cqw, 22cqh, 140px);
+  font-size: min(17cqw, 25cqh, 160px);
+  font-weight: 900;
   line-height: 1;
   animation: bob 2.4s ease-in-out infinite;
 }
@@ -241,6 +242,7 @@ h1 {
   border: 4px dashed var(--white);
   background: rgb(255 255 255 / 0.3);
   font-size: min(12cqw, 8cqh, 76px);
+  font-weight: 900;
   line-height: 1;
 }
 .slot.filled { border-style: solid; background: var(--white); }
@@ -259,7 +261,7 @@ h1 {
   40%, 80% { transform: translateX(14px); }
 }
 
-/* the 5 x 4 picture pad, as big as the space allows */
+/* the 5 x 4 letter pad, as big as the space allows */
 .key-area {
   grid-area: keys;
   container-type: size;
@@ -284,6 +286,7 @@ h1 {
   background: var(--white);
   box-shadow: 0 4px 0 rgb(0 0 0 / 0.2);
   font-size: min(11cqw, 13.5cqh, 80px);
+  font-weight: 800;
   line-height: 1;
 }
 .key:active:not(:disabled) { transform: scale(0.9); background: var(--sun); }

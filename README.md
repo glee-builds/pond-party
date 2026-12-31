@@ -1,10 +1,10 @@
 # Pond Party
 
-Three little games for two players on two devices. One device makes a room and shows four pictures. The other taps the same four pictures to join. Then pick a game:
+Three little games for two players on two devices. One device makes a room and shows four letters. The other taps the same four letters to join. Then pick a game:
 
 - **Paint the pond.** Swim around and color the water.
 - **Berry grab.** Eat the berries as they plop in.
-- **Lily pad hockey.** Put the devices head to head and slide the lily pad into the other goal.
+- **Lily pad hockey.** Slide the lily pad into the other goal. Each screen shows the whole table, so the players can sit anywhere.
 
 No sound, no reading needed, no accounts, no ads.
 

@@ -1,7 +1,7 @@
 // The menu screens. Every show* call replaces what is inside `root`.
 // The contract is in docs/architecture.md, "Screens".
 import { ANIMALS } from '../config.js';
-import { CODE_PICTURES, codeToPictures, indexesToCode } from '../net/codes.js';
+import { CODE_ALPHABET } from '../net/codes.js';
 import { drawAnimal } from '../animals.js';
 import * as paint from '../games/paint.js';
 import * as berry from '../games/berry.js';
@@ -12,11 +12,6 @@ const GAME_CARDS = [
   { id: 'berry', label: 'Berry grab', draw: berry.drawCard },
   { id: 'hockey', label: 'Lily pad hockey', draw: hockey.drawCard },
 ];
-
-// Spoken names for the code pictures, in the same order as CODE_PICTURES.
-const PICTURE_NAMES = ['frog', 'duck', 'turtle', 'fish', 'snail', 'bee', 'butterfly', 'ladybug',
-  'flower', 'strawberry', 'mushroom', 'star', 'rainbow', 'moon', 'sun', 'apple', 'carrot',
-  'anchor', 'balloon', 'watermelon'];
 
 const ICON_URL = new URL('../../assets/icon.svg', import.meta.url).href;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -98,7 +93,7 @@ export function createScreens(root, handlers) {
   let current = '';        // which screen is showing
   let cleanups = [];       // things to stop when the screen changes
   let frame = 0;           // the running requestAnimationFrame, or 0
-  let picks = [];          // picture positions tapped on the join pad
+  let picks = [];          // letters tapped on the join pad
   let join = null;         // the join screen's update functions
   let lobbyView = null;    // the lobby screen's update function
   let lastLobby = null;    // remembered so "the other player left" can show their animal
@@ -225,15 +220,13 @@ export function createScreens(root, handlers) {
   // ---- hosting ----
 
   function showHosting(code) {
-    const pictures = codeToPictures(code);
-    const cards = pictures.map((p) => el('div', {
-      class: 'code-card', role: 'img', 'aria-label': PICTURE_NAMES[CODE_PICTURES.indexOf(p)],
-    }, p));
+    const cards = [...code].map((letter) =>
+      el('div', { class: 'code-card', role: 'img', 'aria-label': letter }, letter));
     setScreen('hosting', screen('hosting',
       el('nav', {}, backButton()),
       el('div', { class: 'code-row' }, ...cards),
       el('div', { class: 'waiting' }, ripples()),
-      el('p', { class: 'caption' }, 'Tap these four on the other device')));
+      el('p', { class: 'caption' }, 'Type these four letters on the other device')));
   }
 
   // ---- join ----
@@ -245,25 +238,26 @@ export function createScreens(root, handlers) {
 
     const fill = () => {
       slots.forEach((slot, i) => {
-        const p = picks[i];
-        slot.textContent = p === undefined ? '' : CODE_PICTURES[p];
-        slot.classList.toggle('filled', p !== undefined);
-        slot.setAttribute('aria-label', p === undefined ? 'empty' : PICTURE_NAMES[p]);
+        const letter = picks[i] ?? '';
+        slot.textContent = letter;
+        slot.classList.toggle('filled', letter !== '');
+        slot.setAttribute('aria-label', letter || 'empty');
       });
     };
 
-    const keys = CODE_PICTURES.map((p, i) => tap('key', PICTURE_NAMES[i], () => {
+    // Our own letter pad, so the system keyboard never opens.
+    const keys = [...CODE_ALPHABET].map((letter) => tap('key', letter, () => {
       if (busy || picks.length >= 4) return;
-      picks.push(i);
+      picks.push(letter);
       slotRow.classList.remove('wrong');
       fill();
       if (picks.length === 4) {
         setBusy(true);
-        handlers.onCode(indexesToCode(picks));
+        handlers.onCode(picks.join(''));
       }
-    }, p));
+    }, letter));
 
-    const erase = tap('round erase', 'Erase last picture', () => {
+    const erase = tap('round erase', 'Erase last letter', () => {
       if (busy) return;
       picks.pop();
       fill();

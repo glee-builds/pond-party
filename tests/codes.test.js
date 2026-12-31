@@ -1,14 +1,21 @@
 import { test, assert, done } from './harness.js';
-import { CODE_ALPHABET, CODE_PICTURES, makeRoomCode, validCode, codeToPictures, indexesToCode } from '../src/net/codes.js';
+import { CODE_ALPHABET, makeRoomCode, validCode } from '../src/net/codes.js';
 
-test('one picture per letter, all different', () => {
-  assert.equal(CODE_PICTURES.length, CODE_ALPHABET.length);
-  assert.equal(new Set(CODE_PICTURES).size, CODE_PICTURES.length);
+test('the alphabet is 20 different consonants, in order', () => {
+  assert.equal(CODE_ALPHABET.length, 20);
+  assert.equal(new Set(CODE_ALPHABET).size, 20);
+  assert.equal([...CODE_ALPHABET].sort().join(''), CODE_ALPHABET);
+  assert(![...'AEIOU'].some((vowel) => CODE_ALPHABET.includes(vowel)));
 });
 test('made codes are valid', () => { for (let i = 0; i < 50; i++) assert(validCode(makeRoomCode())); });
-test('bad codes are refused', () => { assert(!validCode('ABCD')); assert(!validCode('BCD')); assert(!validCode(null)); });
-test('pictures and indexes round trip', () => {
-  assert.equal(codeToPictures('BCDF').join(''), CODE_PICTURES.slice(0, 4).join(''));
-  assert.equal(indexesToCode([0, 1, 2, 19]), 'BCDZ');
+test('codes can use the first and last letters', () => {
+  assert.equal(makeRoomCode(() => 0), 'BBBB');
+  assert.equal(makeRoomCode(() => 0.9999), 'ZZZZ');
+});
+test('good codes are accepted', () => { assert(validCode('BCDF')); assert(validCode('WXYZ')); });
+test('bad codes are refused', () => {
+  for (const bad of ['ABCD', 'BCD', 'BCDFG', 'bcdf', 'BCD1', '', null, undefined, 1234, ['B', 'C', 'D', 'F']]) {
+    assert(!validCode(bad), `should refuse ${JSON.stringify(bad)}`);
+  }
 });
 done();

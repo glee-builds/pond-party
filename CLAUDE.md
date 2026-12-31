@@ -20,6 +20,8 @@ Shared rules for all coding projects are in `../CLAUDE.md`, and they apply here.
 
 Kids' app rules in `../CLAUDE.md` apply. In addition:
 
+- One exception to the shared rules, by the owner's choice: Paint the pond has a timer (see `docs/decisions.md`). No other game has one.
+
 - No words are needed to play. Any text is a bonus for the grown-up.
 - Players are told apart by pattern and shape as well as color (spots and stripes).
 - A round never ends on a losing screen: both animals dance and the winner gets a crown.
