@@ -10,7 +10,7 @@ import * as hockey from './games/hockey.js';
 
 const GAME_MODULES = { paint, berry, hockey };
 const STEP = 1 / STEP_HZ;
-const DANCE_SECONDS = 4.5;   // how long the end-of-round dance lasts before the picker returns
+const DANCE_SECONDS = 6;   // how long the end-of-round dance lasts before the picker returns
 const SAVE_KEY = 'pond-party-profile';
 
 // ---- saved choices (animal and "go easy"), kept on this device only ----
@@ -180,27 +180,62 @@ function drawWater(time) {
   ctx.globalAlpha = 1;
 }
 
-// Both animals dance; the winner (or both, in a tie) wears a crown. Nobody gets a losing screen.
+// A slowly turning burst of golden rays behind a winner.
+function drawRays(x, y, r, t) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(t * 0.6);
+  ctx.fillStyle = 'rgba(255, 216, 77, 0.55)';
+  const n = 12;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2, half = Math.PI / n * 0.55;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a - half) * r, Math.sin(a - half) * r);
+    ctx.lineTo(Math.cos(a + half) * r, Math.sin(a + half) * r);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255, 240, 170, 0.7)';
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// The end of a round. The winner is big, in the middle, with a crown and golden rays, so it is
+// plain who won without any words. The other animal dances beside it, smaller. Nobody gets a
+// losing screen. In a tie both are the same size and both wear crowns.
 function drawDance(time) {
   drawWater(time);
-  const r = Math.min(W, H) * 0.16;
-  const cy = H * 0.5;
+  const base = Math.min(W, H);
+  const t = dance.t;
+  const grow = Math.min(1, t / 0.5); // the winner pops up to full size in half a second
   // party dots drifting up
   const colors = ['#ffd84d', '#ff7fa3', '#ffffff', '#8fdb5c'];
   for (let i = 0; i < 24; i++) {
     const x = ((i * 97) % 100) / 100 * W;
-    const y = H - (((dance.t * (40 + (i % 5) * 14)) + i * 53) % (H + 40));
+    const y = H - (((t * (40 + (i % 5) * 14)) + i * 53) % (H + 40));
     ctx.fillStyle = colors[i % colors.length];
-    ctx.beginPath(); ctx.arc(x + Math.sin(dance.t * 2 + i) * 10, y, 5 + (i % 3) * 2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + Math.sin(t * 2 + i) * 10, y, 5 + (i % 3) * 2, 0, Math.PI * 2); ctx.fill();
   }
+  const hop = (r, phase) => Math.abs(Math.sin(t * 5 + phase)) * r * 0.3;
+
+  if (dance.winner === 0 || dance.winner === 1) {
+    const win = dance.winner, other = 1 - win;
+    const r = base * 0.26 * (0.4 + 0.6 * grow);
+    const wx = W / 2, wy = H * 0.42;
+    drawRays(wx, wy, r * 1.9, t);
+    drawAnimal(ctx, dance.players[win], wx, wy - hop(r, 0), r, { player: win, crown: true, bob: t * 3 });
+    const r2 = base * 0.11;
+    drawAnimal(ctx, dance.players[other], W / 2, H * 0.8 - hop(r2, 1.3), r2, { player: other, bob: t * 3 + 1 });
+    return;
+  }
+  // A tie: side by side, both crowned. My own animal is on the left.
   const me = session ? session.me : 0;
-  // My own animal is on the left so each player finds theirs in the same place.
+  const r = base * 0.17;
   [me, 1 - me].forEach((p, slot) => {
-    const x = W * (slot === 0 ? 0.3 : 0.7);
-    const hop = Math.abs(Math.sin(dance.t * 5 + slot * 1.3)) * r * 0.35;
-    drawAnimal(ctx, dance.players[p], x, cy - hop, r, {
-      player: p, crown: dance.winner === p || dance.winner === -1, bob: dance.t * 3 + slot, flip: slot === 1,
-    });
+    const x = W * (slot === 0 ? 0.28 : 0.72), y = H * 0.45;
+    drawRays(x, y, r * 1.7, t + slot);
+    drawAnimal(ctx, dance.players[p], x, y - hop(r, slot * 1.3), r, { player: p, crown: true, bob: t * 3 + slot, flip: slot === 1 });
   });
 }
 
@@ -209,6 +244,8 @@ function frame(now) {
   const dt = Math.min(0.25, (now - lastFrame) / 1000); // a long pause (tab hidden) is skipped, not replayed
   lastFrame = now;
   const time = now / 1000;
+  // Lets styles and tests see which part of the game is showing.
+  if (document.body.dataset.phase !== phase) document.body.dataset.phase = phase;
 
   if (phase === 'play' && game && state && session) {
     roundTime += dt;
