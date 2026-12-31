@@ -337,4 +337,235 @@ test('draw and drawCard run in every state for both players', () => {
   hockey.drawCard(ctx, 120);
 });
 
+// ---- the giant lily pad ----
+
+// Steps a match and notes the play time at which each giant spell begins.
+function giantStarts(seed, seconds, goals = false) {
+  const s = hockey.create({ ...opts(), seed });
+  const starts = [];
+  let count = 0;
+  for (let i = 0; i < seconds * 30; i++) {
+    s.paddles = [{ x: 11, y: 140, vx: 0, vy: 0 }, { x: 11, y: 80, vx: 0, vy: 0 }];
+    // A goal every five seconds, or else a puck parked out of the way.
+    if (s.pause === 0) s.puck = goals && i % 150 === 149 ? { x: 50, y: 7.1, vx: 0, vy: -100 } : { x: 70, y: 170, vx: 0, vy: 0 };
+    s.scores = [0, 0];
+    const paused = s.pause > 0;
+    hockey.step(s, [null, null], DT);
+    if (s.giantCount > count) {
+      count = s.giantCount;
+      assert(!paused, 'a spell began during a goal pause');
+      starts.push(s.played);
+    }
+  }
+  return starts;
+}
+
+test('giant spells start at seeded play times, never in a goal pause', () => {
+  const a = giantStarts(7, 90);
+  assert(a.length >= 4, 'too few: ' + a.length);
+  assert(a[0] >= 8 && a[0] <= 14.1, 'first at ' + a[0]);
+  for (let i = 1; i < a.length; i++) assert(a[i] - a[i - 1] >= 13.9 && a[i] - a[i - 1] <= 22.1, 'gap ' + (a[i] - a[i - 1]));
+  assert.equal(JSON.stringify(giantStarts(7, 90)), JSON.stringify(a));
+  assert(JSON.stringify(giantStarts(8, 90)) !== JSON.stringify(a), 'seed ignored');
+  const withGoals = giantStarts(7, 90, true);
+  assert(withGoals.length >= 3);
+  withGoals.forEach((t, i) => assert.near(t, a[i], 0.05, 'goal pauses should not count'));
+});
+
+test('the pad grows smoothly to 2.2 times and shrinks back', () => {
+  const s = clearTable();
+  s.puck = { x: 70, y: 170, vx: 0, vy: 0 };
+  s.nextGiant = 0;
+  let last = hockey.puckRadius(s), most = last, steps = 0;
+  assert.equal(last, 7);
+  do {
+    hockey.step(s, [null, null], DT);
+    s.nextGiant = 1e9;
+    const r = hockey.puckRadius(s);
+    assert(Math.abs(r - last) < 1.3, 'jumped from ' + last + ' to ' + r);
+    last = r; most = Math.max(most, r); steps++;
+  } while (s.giant > 0);
+  assert.near(most, 15.4, 1e-6);
+  assert.equal(last, 7);
+  assert.near(steps * DT, 7, 0.1);
+});
+
+test('a pad growing beside a wall or in a corner is pushed inside', () => {
+  for (const [x, y] of [[7, 170], [93, 50], [7, 7], [93, 213], [7, 213], [93, 7], [20, 7]]) {
+    const s = clearTable();
+    s.paddles = [{ x: 50, y: 150, vx: 0, vy: 0 }, { x: 50, y: 60, vx: 0, vy: 0 }];
+    s.puck = { x, y, vx: 0, vy: 0 };
+    s.nextGiant = 0;
+    run(s, 1);
+    const r = hockey.puckRadius(s);
+    assert.near(r, 15.4, 1e-6);
+    assert(s.puck.x >= r && s.puck.x <= 100 - r && s.puck.y >= r && s.puck.y <= 220 - r, x + ',' + y + ' -> ' + s.puck.x + ',' + s.puck.y);
+    assert.equal(s.scores.join(), '0,0');
+  }
+  // A slow pad leaving a wall while it grows keeps its speed.
+  const s = clearTable();
+  s.puck = { x: 7, y: 170, vx: 10, vy: 0 };
+  s.nextGiant = 0;
+  run(s, 0.5);
+  assert(s.puck.vx > 8, 'growth slowed it to ' + s.puck.vx);
+});
+
+test('long giant-heavy play stays finite and inside, and goals still count', () => {
+  for (let seed = 1; seed <= 4; seed++) {
+    const s = hockey.create({ ...opts(), seed });
+    let goals = 0, giantSteps = 0;
+    for (let i = 0; i < 5400; i++) {
+      const t = i * DT + seed;
+      if (i % 240 === 0) s.nextGiant = s.played; // far more spells than usual
+      if (s.over) break;
+      const before = s.scores[0] + s.scores[1];
+      hockey.step(s, [
+        at(50 + 60 * Math.sin(t * 2.3), 165 + 70 * Math.sin(t * 3.1)),
+        at(50 + 60 * Math.sin(t * 1.7 + 1), 55 + 70 * Math.sin(t * 4.3)),
+      ], DT);
+      assert(finite(s), 'not finite');
+      assert(s.events.length <= 10, 'too many events');
+      if (s.scores[0] + s.scores[1] > before) { goals++; assert.equal(s.giant, 0); continue; }
+      if (s.pause > 0) continue;
+      const r = hockey.puckRadius(s), { x, y } = s.puck;
+      if (s.giant > 0) giantSteps++;
+      const endGap = Math.abs(x - 50) <= 22 ? 7 : r; // the goal mouth lets the pad in
+      assert(x >= r - 1e-6 && x <= 100 - r + 1e-6 && y >= endGap - 1e-6 && y <= 220 - endGap + 1e-6,
+        'outside at ' + i + ': ' + x + ',' + y + ' r ' + r);
+    }
+    assert(giantSteps > 100, 'hardly any giant play: ' + giantSteps);
+  }
+});
+
+test('a giant pad scores only when its center reaches the end', () => {
+  const s = clearTable();
+  s.giant = 4;
+  s.puck = { x: 50, y: 30, vx: 0, vy: -100 };
+  run(s, 0.1);
+  assert(s.puck.y > 7 && s.scores[0] === 0, 'scored early');
+  run(s, 0.3);
+  assert.equal(s.scores.join(), '1,0');
+  assert.equal(s.giant, 0, 'a goal ends the spell');
+  assert.equal(hockey.puckRadius(s), 7);
+});
+
+test('a fast paddle cannot tunnel through a giant pad, nor the pad through a paddle', () => {
+  const s = hockey.create(opts());
+  s.giant = 5;
+  s.puck = { x: 50, y: 150, vx: 0, vy: 0 };
+  s.paddles[0] = { x: 50, y: 205, vx: 0, vy: 0 };
+  for (let i = 0; i < 20; i++) {
+    hockey.step(s, [at(50, 121), null], DT);
+    assert(s.puck.y < s.paddles[0].y, 'paddle got past the pad');
+  }
+  const g = hockey.create(opts(true, true));
+  g.giant = 5;
+  g.paddles[0] = { x: 50, y: 190, vx: 0, vy: 0 };
+  g.puck = { x: 50, y: 125, vx: 0, vy: 170 };
+  run(g, 1);
+  assert.equal(g.scores.join(), '0,0');
+});
+
+// Starts a spell with the given score and puck, and returns the state right after.
+function startSpell(scores, puck) {
+  const s = clearTable();
+  for (const p of s.paddles) p.x = -500; // off the table, so only the drift is measured
+  s.scores = scores;
+  s.puck = puck;
+  s.nextGiant = 0;
+  hockey.step(s, [null, null], DT);
+  return s;
+}
+
+test('the drift happens only for someone behind, and only to a slow pad', () => {
+  for (const scores of [[0, 0], [2, 2]]) {
+    const s = startSpell(scores, { x: 60, y: 110, vx: 0, vy: 0 });
+    assert(s.puck.vx === 0 && s.puck.vy === 0, 'drifted when level');
+  }
+  assert(startSpell([0, 1], { x: 60, y: 90, vx: 0, vy: 0 }).puck.vy > 0, 'player 0 is behind');
+  assert(startSpell([3, 1], { x: 60, y: 130, vx: 0, vy: 0 }).puck.vy < 0, 'player 1 is behind');
+  assert.near(startSpell([0, 1], { x: 60, y: 90, vx: 90, vy: 0 }).puck.vy, 0, 1e-9, 'a fast pad is left alone');
+});
+
+test('the drift is gentle, never aimed at a goal, and stops short of one', () => {
+  for (const i of [0, 1]) {
+    for (let x = 16; x <= 84; x += 4) {
+      for (let off = 0; off <= 90; off += 10) {
+        const y = i === 0 ? 110 - off : 110 + off;
+        const s = startSpell(i === 0 ? [0, 2] : [2, 0], { x, y, vx: 0, vy: 0 });
+        const { vx, vy } = s.puck;
+        assert(Math.hypot(vx, vy) <= 38.001, 'too fast');
+        assert((i === 0 ? vy : -vy) > 0, 'not toward the player behind');
+        const endX = s.puck.x + vx * (((i === 0 ? 220 : 0) - s.puck.y) / vy);
+        assert(Math.abs(endX - 50) > 22, 'aimed into the goal from ' + x + ',' + y);
+        run(s, 12);
+        assert(Math.abs(s.puck.y - 110) < 70 && s.scores[1 - i] === 2, 'slid too far: ' + s.puck.y);
+      }
+    }
+  }
+});
+
+// ---- events for cheering ----
+
+test('hits, wall bounces and goals are recorded, then expire', () => {
+  const s = hockey.create(opts());
+  s.puck = { x: 50, y: 170, vx: 0, vy: 100 };
+  s.paddles = [{ x: 50, y: 190, vx: 0, vy: 0 }, { x: 11, y: 30, vx: 0, vy: 0 }]; // nothing to hit on the way back
+  run(s, 0.1);
+  const hit = s.events.find((e) => e.kind === 'hit');
+  assert(hit && hit.who === 0 && hit.y > 170 && hit.y < 190, 'no hit');
+  run(s, 2);
+  assert(!s.events.some((e) => e.kind === 'hit'), 'did not expire');
+
+  const w = clearTable();
+  w.puck = { x: 90, y: 110, vx: 100, vy: 0 };
+  run(w, 0.1);
+  assert(w.events.length === 1 && w.events[0].kind === 'wall' && w.events[0].x === 100);
+
+  const g = clearTable();
+  g.puck = { x: 50, y: 30, vx: 0, vy: -150 };
+  run(g, 0.3);
+  const goalEvent = g.events.find((e) => e.kind === 'goal');
+  assert(goalEvent && goalEvent.who === 0 && goalEvent.y === 0);
+  run(g, 1.5);
+  assert.equal(g.events.length, 0);
+});
+
+test('events and the giant spell reach the guest, and draw for both players', () => {
+  const s = clearTable();
+  s.scores = [1, 0];
+  s.puck = { x: 50, y: 30, vx: 0, vy: -150 };
+  run(s, 0.3);
+  s.giant = 3;
+  s.events.push({ kind: 'hit', who: 1, x: 40, y: 60, step: s.step }, { kind: 'wall', who: -1, x: 0, y: 60, step: s.step });
+  const snap = JSON.parse(JSON.stringify(hockey.snapshot(s)));
+  const g = hockey.create(opts());
+  hockey.applySnapshot(g, snap);
+  assert.equal(JSON.stringify(hockey.snapshot(g)), JSON.stringify(snap));
+  assert.equal(hockey.puckRadius(g), hockey.puckRadius(s));
+  g.pause = 0; // the trail only follows a pad in play
+  for (const me of [0, 1]) {
+    for (let i = 0; i < 20; i++) {
+      g.puck = { x: 20 + i * 3, y: 100, vx: 90, vy: 0 };
+      hockey.draw(fakeCtx(), 390, 844, g, me, i / 60, null);
+    }
+    assert(g.view.trail.length > 1 && g.view.trail.length <= 7, 'trail ' + g.view.trail.length);
+  }
+});
+
+test('applySnapshot rejects junk in the new fields', () => {
+  const s = hockey.create(opts());
+  const before = JSON.stringify(s);
+  for (const j of [{ step: -1, giant: 'x', events: 'no' }, { step: NaN, giant: NaN, events: {} }]) hockey.applySnapshot(s, j);
+  assert.equal(JSON.stringify(s), before);
+  const bad = [null, 5, {}, { kind: 'boom', who: 0, x: 1, y: 1, step: 1 }, { kind: 'hit', who: 7, x: 1, y: 1, step: 1 },
+    { kind: 'hit', who: 0, x: NaN, y: 1, step: 1 }];
+  hockey.applySnapshot(s, { events: bad, giant: 1e9 });
+  assert.equal(s.events.length, 0);
+  assert.equal(s.giant, 7);
+  hockey.applySnapshot(s, { events: Array(500).fill({ kind: 'goal', who: 1, x: 1e9, y: -5, step: 2, extra: 'z' }) });
+  assert.equal(s.events.length, 10);
+  assert.equal(JSON.stringify(s.events[0]), JSON.stringify({ kind: 'goal', who: 1, x: 100, y: 0, step: 2 }));
+});
+
 done();
