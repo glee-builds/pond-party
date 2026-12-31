@@ -7,8 +7,12 @@ Every project decision, when it was made, and why. When a decision changes, don'
 | 2026-12-30 | Code | Plain HTML, CSS, JavaScript ES modules. No framework, no build step | Every file stays readable for a beginner |
 | 2026-12-30 | Workflow | After the first commit, never commit directly to `main`; every change goes through a branch and a pull request | Gives the owner a review step before anything reaches `main` |
 | 2026-12-30 | Game | One app with three short two-player games: paint the pond, berry grab, lily pad hockey | The owner chose these three and asked for one game with a picker |
-| 2026-12-30 | Rooms | Two devices join with a four-picture code. Each picture stands for one letter of a four-letter room code | A player who cannot read can join |
+| 2026-12-30 | Rooms | (Replaced 2026-12-31) Two devices join with a four-picture code. Each picture stands for one letter of a four-letter room code | A player who cannot read can join |
 | 2026-12-30 | Network | Reuse the Safari Sprint relay (`wss://safari-sprint-relay.glee-builds.workers.dev`). It is the one outside connection this app makes | The relay only passes messages and already accepts pages on glee-builds.github.io, so nothing new needs deploying |
-| 2026-12-30 | Pacing | No countdown timers. A round ends when its job is done (pond painted, berries eaten, five goals) | Kids' app rules in `../CLAUDE.md` |
+| 2026-12-30 | Pacing | (Partly replaced 2026-12-31 for painting) No countdown timers. A round ends when its job is done (pond painted, berries eaten, five goals) | Kids' app rules in `../CLAUDE.md` |
 | 2026-12-30 | Sound | None | Owner's preference |
 | 2026-12-30 | Testing | Game rules are pure modules tested with a tiny harness in `tests/harness.js` that runs under Node or macOS `jsc` | The owner's Mac has no Node.js; `jsc` is built in |
+| 2026-12-31 | Hockey | Each screen shows the whole table (own goal at the bottom), replacing the half-table view | The owner found the half view hard to follow in play |
+| 2026-12-31 | Rooms | The room code is shown and typed as four letters on a large on-screen letter pad, replacing the pictures | The owner asked for a letter code after playing |
+| 2026-12-31 | Pacing | Paint the pond lasts 40 seconds, shown as a draining bar, then counts up each player's painted squares | The owner asked for a timer and a count-up after playing. This overrides the shared no-timers rule for this one game |
+| 2026-12-31 | Round end | The winner is drawn large in the middle with a crown and golden rays; the other animal dances smaller beside it | The owner could not tell who had won from a small crown alone |

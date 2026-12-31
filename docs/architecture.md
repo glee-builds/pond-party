@@ -11,7 +11,7 @@ src/config.js         settings (relay address, animal and game lists)
 src/main.js           joins everything: screens, session, the game loop
 src/animals.js        draws the six animals on a canvas
 src/ui/screens.js     the menu screens (start, join, lobby), built from DOM buttons
-src/net/codes.js      room codes and their pictures
+src/net/codes.js      four-letter room codes
 src/net/relay.js      WebSocket connection to the relay
 src/net/session.js    the room: lobby, start, input, snapshots (see the comment at its top)
 src/games/common.js   helpers shared by the games
@@ -75,7 +75,7 @@ Rules for game modules:
 - No DOM access, no network, no `Date.now()` or `Math.random()` inside `create`, `step`, `snapshot`, `applySnapshot` or `bot`. Use `makeRandom(seed)` from `common.js`. That keeps the rules testable.
 - Players are told apart by pattern as well as color: player 0 is orange with spots, player 1 is purple with stripes (`PLAYER_COLORS` in `common.js`).
 - "Go easy" (`players[i].easy`) multiplies that player's speed (and hockey paddle size) by `EASY_FACTOR` from `config.js`.
-- No countdown timers and no text. Progress is shown with pictures.
+- No text is needed to play. Progress is shown with pictures. Paint the pond has a timer, drawn as a draining bar, because the owner asked for one after playing.
 - Portrait phone first. The canvas can be any size from 320x560 up to a tablet in either direction; fit the field with `fitField` and fill the rest with pond water.
 
 ## Animals
@@ -97,8 +97,8 @@ drawAnimal(ctx, animalId, x, y, r, opts);
 
 ```js
 showHome()                      // two big picture buttons: make a room, join a room; a smaller play-alone button
-showHosting(code)               // the four pictures of the code, large, and a waiting animation
-showJoin(state)                 // the 20-picture pad, four slots filling in; state = { wrong: boolean, busy: boolean }
+showHosting(code)               // the four letters of the code, large, and a waiting animation
+showJoin(state)                 // a 20-letter pad (no system keyboard), four slots filling in; state = { wrong: boolean, busy: boolean }
 showLobby(lobby, me, canPick)   // both animals, the six-animal chooser, the three game cards (dim if !canPick)
 showPlaying()                   // hides the menus, leaves a small exit button in a corner
 showNotice(kind)                // 'lost' | 'hostleft' | 'unreachable': a picture notice with one OK button
