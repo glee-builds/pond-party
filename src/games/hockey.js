@@ -695,3 +695,8 @@ export function drawCard(ctx, size) {
   drawRing(ctx, 62 * u, 24 * u, 14 * u, 1);
   drawPad(ctx, 58 * u, 54 * u, 12 * u, -0.6);
 }
+
+// The final scores for the end screen: goals. { players: [a, b], crab: null }.
+export function finalScores(state) {
+  return { players: [state.scores[0], state.scores[1]], crab: null };
+}
