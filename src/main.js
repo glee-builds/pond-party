@@ -10,7 +10,7 @@ import * as hockey from './games/hockey.js';
 
 const GAME_MODULES = { paint, berry, hockey };
 const STEP = 1 / STEP_HZ;
-const DANCE_SECONDS = 6;   // how long the end-of-round dance lasts before the picker returns
+const DANCE_SECONDS = 8;   // how long the end-of-round dance lasts before the picker returns
 const SAVE_KEY = 'pond-party-profile';
 
 // ---- saved choices (animal and "go easy"), kept on this device only ----
@@ -104,7 +104,11 @@ function newSession() {
   s.on('snap', mine((snap) => { if (phase === 'play' && state) game.applySnapshot(state, snap); }));
   s.on('end', mine((winner) => {
     if (phase !== 'play') return;
-    dance = { winner, t: 0, players: state.players.map((p) => p.animal) };
+    // Both devices hold the final state (the host sends a last snapshot before 'end'), so
+    // each works out the tally shown on the end screen for itself.
+    let scores = null;
+    try { scores = game.finalScores ? game.finalScores(state) : null; } catch (e) { scores = null; }
+    dance = { winner, t: 0, players: state.players.map((p) => p.animal), scores };
     phase = 'dance';
   }));
   s.on('toLobby', mine(() => { game = null; state = null; dance = null; renderLobby(); }));
@@ -202,9 +206,24 @@ function drawRays(x, y, r, t) {
   ctx.restore();
 }
 
-// The end of a round. The winner is big, in the middle, with a crown and golden rays, so it is
-// plain who won without any words. The other animal dances beside it, smaller. Nobody gets a
-// losing screen. In a tie both are the same size and both wear crowns.
+// A score on the end screen: big digits with a dark outline so they read on any background.
+function drawNumber(n, x, y, size, gold) {
+  ctx.font = `800 ${Math.round(size)}px system-ui, -apple-system, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = size * 0.16;
+  ctx.strokeStyle = '#12384a';
+  ctx.strokeText(String(n), x, y);
+  ctx.fillStyle = gold ? '#ffd84d' : '#ffffff';
+  ctx.fillText(String(n), x, y);
+}
+
+// The end of a round: a tally. Two sides stand side by side, each with its score underneath.
+// Only the winning side gets a crown, golden rays and a hop, and it is drawn bigger with a gold
+// score, so it is plain who won. The other side stands still, smaller. In a tie the scores are
+// equal and both sides are crowned. Versus: player 0 on the left, player 1 on the right.
+// Together mode: both players on the left, the crab on the right.
 function drawDance(time) {
   drawWater(time);
   const base = Math.min(W, H);
@@ -218,50 +237,40 @@ function drawDance(time) {
     ctx.fillStyle = colors[i % colors.length];
     ctx.beginPath(); ctx.arc(x + Math.sin(t * 2 + i) * 10, y, 5 + (i % 3) * 2, 0, Math.PI * 2); ctx.fill();
   }
-  const hop = (r, phase) => Math.abs(Math.sin(t * 5 + phase)) * r * 0.3;
 
-  // Together mode, the crab won: the crab is in the middle with a wobbly crown, and both
-  // players' animals dance in front of it. Still a party, not a losing screen.
-  if (dance.winner === CRAB_WON) {
-    const r = base * 0.22 * (0.4 + 0.6 * grow);
-    drawRays(W / 2, H * 0.4, r * 1.8, t);
-    drawAnimal(ctx, 'crab', W / 2, H * 0.4 - hop(r, 0), r, { crown: true, bob: t * 3 });
-    const r2 = base * 0.12;
-    [0, 1].forEach((p) => {
-      drawAnimal(ctx, dance.players[p], W * (p === 0 ? 0.3 : 0.7), H * 0.78 - hop(r2, 1 + p), r2, { player: p, bob: t * 3 + p, flip: p === 1 });
-    });
-    return;
+  const team = dance.winner === TEAM_WON || dance.winner === CRAB_WON;
+  const sc = dance.scores;
+  // Which sides won: [left, right].
+  const won = team
+    ? [dance.winner === TEAM_WON, dance.winner === CRAB_WON]
+    : [dance.winner !== 1, dance.winner !== 0];
+  let numbers = null;
+  if (sc && Array.isArray(sc.players)) {
+    numbers = team ? [sc.players[0] + sc.players[1], sc.crab] : [sc.players[0], sc.players[1]];
+    if (!numbers.every((n) => Number.isFinite(n))) numbers = null;
   }
-  // Together mode, the team won: both animals big and crowned, the crab small below, clapping.
-  if (dance.winner === TEAM_WON) {
-    const r = base * 0.19 * (0.4 + 0.6 * grow);
-    [0, 1].forEach((p) => {
-      const x = W * (p === 0 ? 0.27 : 0.73), y = H * 0.42;
-      drawRays(x, y, r * 1.7, t + p);
-      drawAnimal(ctx, dance.players[p], x, y - hop(r, p * 1.3), r, { player: p, crown: true, bob: t * 3 + p, flip: p === 1 });
-    });
-    const r2 = base * 0.09;
-    drawAnimal(ctx, 'crab', W / 2, H * 0.8 - hop(r2, 2), r2, { bob: t * 3 });
-    return;
-  }
+  const cy = H * 0.42;
 
-  if (dance.winner === 0 || dance.winner === 1) {
-    const win = dance.winner, other = 1 - win;
-    const r = base * 0.26 * (0.4 + 0.6 * grow);
-    const wx = W / 2, wy = H * 0.42;
-    drawRays(wx, wy, r * 1.9, t);
-    drawAnimal(ctx, dance.players[win], wx, wy - hop(r, 0), r, { player: win, crown: true, bob: t * 3 });
-    const r2 = base * 0.11;
-    drawAnimal(ctx, dance.players[other], W / 2, H * 0.8 - hop(r2, 1.3), r2, { player: other, bob: t * 3 + 1 });
-    return;
-  }
-  // A tie: side by side, both crowned. My own animal is on the left.
-  const me = session ? session.me : 0;
-  const r = base * 0.17;
-  [me, 1 - me].forEach((p, slot) => {
-    const x = W * (slot === 0 ? 0.28 : 0.72), y = H * 0.45;
-    drawRays(x, y, r * 1.7, t + slot);
-    drawAnimal(ctx, dance.players[p], x, y - hop(r, slot * 1.3), r, { player: p, crown: true, bob: t * 3 + slot, flip: slot === 1 });
+  [0, 1].forEach((side) => {
+    const x = W * (side === 0 ? 0.27 : 0.73);
+    const big = won[side];
+    const r = base * (big ? 0.19 * (0.4 + 0.6 * grow) : 0.12);
+    const hop = big ? Math.abs(Math.sin(t * 5 + side)) * r * 0.3 : 0;
+    const bob = big ? t * 3 + side : 0;
+    if (big) drawRays(x, cy, r * 1.7, t + side);
+    if (team && side === 0) {
+      // The two teammates, close together.
+      const r2 = r * 0.72;
+      [0, 1].forEach((p) => {
+        drawAnimal(ctx, dance.players[p], x + (p === 0 ? -r2 * 0.75 : r2 * 0.75), cy - hop + (p === 0 ? 0 : r2 * 0.25), r2,
+          { player: p, crown: big, bob: bob + p, flip: p === 1 });
+      });
+    } else if (team) {
+      drawAnimal(ctx, 'crab', x, cy - hop, r, { crown: big, bob });
+    } else {
+      drawAnimal(ctx, dance.players[side], x, cy - hop, r, { player: side, crown: big, bob, flip: side === 1 });
+    }
+    if (numbers) drawNumber(numbers[side], x, cy + base * 0.36, base * (big ? 0.2 : 0.13), big);
   });
 }
 

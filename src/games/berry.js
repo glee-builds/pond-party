@@ -710,3 +710,9 @@ export function drawCard(ctx, size) {
   drawBerry(ctx, 2, size * 0.67, size * 0.64, r);
   drawBerry(ctx, 0, size * 0.5, size * 0.4, r * 1.15);
 }
+
+// The final scores for the end screen: { players: [a, b], crab: number or null }.
+export function finalScores(state) {
+  tally(state);
+  return { players: [state.players[0].score, state.players[1].score], crab: state.crab ? state.crab.score : null };
+}

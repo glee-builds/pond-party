@@ -982,3 +982,8 @@ export function drawCard(ctx, size) {
   }
   ctx.restore();
 }
+
+// The final scores for the end screen: painted squares. { players: [a, b], crab: number or null }.
+export function finalScores(state) {
+  return { players: [count(state.grid, 1), count(state.grid, 2)], crab: state.team ? count(state.grid, RED) : null };
+}

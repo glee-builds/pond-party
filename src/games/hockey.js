@@ -455,25 +455,10 @@ function drawPad(ctx, x, y, r, turn) {
   ctx.stroke();
 }
 
-// The float ring: spots for player 0, stripes for player 1.
+// The float ring. It is plain: the animal's own swim band carries the spots or stripes.
 function drawRing(ctx, x, y, r, i) {
   circle(ctx, x, y, r, PLAYER_COLORS[i]);
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = r * 0.14;
-  for (let k = 0; k < 8; k++) {
-    const a = (k * TAU) / 8;
-    const c = Math.cos(a), s = Math.sin(a);
-    if (i === 0) {
-      circle(ctx, x + c * r * 0.83, y + s * r * 0.83, r * 0.1, '#ffffff');
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(x + c * r * 0.7, y + s * r * 0.7);
-      ctx.lineTo(x + c * r * 0.97, y + s * r * 0.97);
-      ctx.stroke();
-    }
-  }
-  circle(ctx, x, y, r * 0.68, PLAYER_LIGHT[i]);
+  circle(ctx, x, y, r * 0.74, PLAYER_LIGHT[i]);
 }
 
 // Seconds since the newest event of a kind (by one player, if given), or Infinity.
@@ -485,36 +470,16 @@ function since(state, kind, who) {
   return Infinity;
 }
 
-// The animal squashes and grins when it hits, and hops when it has just scored. The float ring
-// stays put, because that is where the paddle really is.
+// The animal squashes a little when it hits. Nothing else moves, to keep the table calm.
 function drawPaddle(ctx, state, i, x, y, r, time) {
   drawRing(ctx, x, y, r, i);
-  const hit = since(state, 'hit', i), goalAge = since(state, 'goal', i);
-  const squash = hit < 0.35 ? Math.sin((hit / 0.35) * Math.PI) * 0.25 : 0;
-  const hop = goalAge < 1.2 ? Math.abs(Math.sin(goalAge * 8)) * r * 0.45 : 0;
+  const hit = since(state, 'hit', i);
+  const squash = hit < 0.3 ? Math.sin((hit / 0.3) * Math.PI) * 0.18 : 0;
   ctx.save();
-  ctx.translate(x, y - hop);
+  ctx.translate(x, y);
   ctx.scale(1 + squash, 1 - squash);
-  drawAnimal(ctx, state.players[i].animal, 0, 0, r * 0.66, { player: i, bob: time });
-  if (hit < 0.45) drawGrin(ctx, 0, r * 0.08, r * 0.34);
+  drawAnimal(ctx, state.players[i].animal, 0, 0, r * 0.7, { player: i, bob: time });
   ctx.restore();
-}
-
-// A big open smile with a row of teeth.
-function drawGrin(ctx, x, y, r) {
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI);
-  ctx.closePath();
-  ctx.fillStyle = '#7a1f3d';
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(x - r * 0.8, y, r * 1.6, r * 0.26);
-}
-
-function ring(ctx, x, y, r) {
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, TAU);
-  ctx.stroke();
 }
 
 // A star with `points` tips, filled with the current fillStyle.
@@ -528,9 +493,9 @@ function star(ctx, x, y, r, points, turn) {
   ctx.fill();
 }
 
-// What a giant pad wears, so it is special by shape and not only by size: a flower bud in the
-// middle and a slowly turning ring of sparkles. `grown` is 0 (normal size) to 1 (full size).
-function drawBloom(ctx, x, y, r, grown, time) {
+// What a giant pad wears, so it is special by shape and not only by size: a flower in the
+// middle. `grown` is 0 (normal size) to 1 (full size).
+function drawBloom(ctx, x, y, r, grown) {
   if (grown <= 0) return;
   ctx.fillStyle = '#ff8fbd';
   for (let k = 0; k < 6; k++) {
@@ -541,49 +506,14 @@ function drawBloom(ctx, x, y, r, grown, time) {
     ctx.fill();
   }
   circle(ctx, x, y, r * 0.17 * grown, '#ffe36e');
-  ctx.fillStyle = '#fff6b0';
-  for (let k = 0; k < 8; k++) {
-    const a = time * 1.4 + (k * TAU) / 8;
-    star(ctx, x + Math.cos(a) * r * 1.18, y + Math.sin(a) * r * 1.18, r * (k % 2 ? 0.11 : 0.18) * grown, 4, a);
-  }
 }
 
-// Fading rings where the pad has just been. A faster pad leaves more of them.
-function drawTrail(ctx, trail, time, sx, sy, s) {
-  ctx.strokeStyle = POND.light;
-  ctx.lineWidth = 1.6 * s;
-  for (const t of trail) {
-    const age = clamp((time - t.t) / TRAIL_SECONDS, 0, 1);
-    ctx.globalAlpha = 0.8 * (1 - age);
-    ring(ctx, sx(t.x), sy(t.y), t.r * (0.6 + age * 0.7) * s);
-  }
-  ctx.globalAlpha = 1;
-}
-
-// Splashes, wall ripples and goal stars.
+// The only effect on the table: a few stars out of the goal mouth after a goal.
 function drawEvents(ctx, state, sx, sy, s, middle) {
   for (const e of state.events) {
     const age = (state.step - e.step) / 30;
-    if (age < 0) continue;
-    const x = sx(e.x), y = sy(e.y);
-    if (e.kind === 'hit' && age < 0.4) {
-      const t = age / 0.4;
-      ctx.globalAlpha = 1 - t;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.4 * s;
-      ring(ctx, x, y, (3 + t * 9) * s);
-      for (let k = 0; k < 7; k++) {
-        const a = (k * TAU) / 7 + e.step;
-        circle(ctx, x + Math.cos(a) * (4 + t * 14) * s, y + Math.sin(a) * (4 + t * 14) * s, 2 * (1 - t * 0.5) * s, '#dff6ff');
-      }
-    } else if (e.kind === 'wall' && age < 0.35) {
-      ctx.globalAlpha = 1 - age / 0.35;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.2 * s;
-      ring(ctx, x, y, (2 + age * 22) * s);
-    } else if (e.kind === 'goal' && age < 1.1 && (e.who === 0 || e.who === 1)) {
-      drawStars(ctx, e.who, x, y, age / 1.1, y > middle ? -1 : 1, s);
-    }
+    if (e.kind !== 'goal' || age < 0 || age >= 1.1 || (e.who !== 0 && e.who !== 1)) continue;
+    drawStars(ctx, e.who, sx(e.x), sy(e.y), age / 1.1, sy(e.y) > middle ? -1 : 1, s);
     ctx.globalAlpha = 1;
   }
 }
@@ -595,9 +525,9 @@ function drawStars(ctx, i, x, y, t, up, s) {
   ctx.globalAlpha = Math.min(1, (1 - t) * 2);
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 1.3 * s;
-  for (let k = 0; k < 14; k++) {
-    const a = ((k + 0.5) / 14) * Math.PI;
-    const far = (22 + (k % 3) * 17) * out * s;
+  for (let k = 0; k < 6; k++) {
+    const a = ((k + 0.5) / 6) * Math.PI;
+    const far = (20 + (k % 2) * 14) * out * s;
     const px = x + Math.cos(a) * far, py = y + up * Math.sin(a) * far;
     const size = (5 + (k % 2) * 2) * s;
     ctx.fillStyle = PLAYER_COLORS[i];
@@ -658,18 +588,6 @@ function drawGoal(ctx, i, x, y, width, height) {
   }
 }
 
-const TRAIL_SECONDS = 0.55;
-
-// Drops a ripple every few units of travel and forgets old ones.
-function leaveTrail(view, r, time) {
-  const trail = view.trail;
-  while (trail.length && (time - trail[0].t > TRAIL_SECONDS || trail.length > 6)) trail.shift();
-  const last = trail[trail.length - 1];
-  if (!last || dist(last.x, last.y, view.puck.x, view.puck.y) >= 6) {
-    trail.push({ x: view.puck.x, y: view.puck.y, r, t: time });
-  }
-}
-
 // Where to draw the puck and the other player's paddle. Snapshots arrive in jumps, so each drawn
 // position eases toward the true one.
 function smooth(state, other, time) {
@@ -677,7 +595,7 @@ function smooth(state, other, time) {
   const old = state.view;
   const dt = old ? clamp(num(time - old.t, 0), 0, 0.1) : 0;
   const ease = 1 - Math.exp(-20 * dt);
-  const view = { t: time, puck: { x: puck.x, y: puck.y }, paddle: { x: paddle.x, y: paddle.y }, trail: old ? old.trail : [] };
+  const view = { t: time, puck: { x: puck.x, y: puck.y }, paddle: { x: paddle.x, y: paddle.y } };
   if (!old) return (state.view = view);
   view.paddle.x = old.paddle.x + (paddle.x - old.paddle.x) * ease;
   view.paddle.y = old.paddle.y + (paddle.y - old.paddle.y) * ease;
@@ -688,10 +606,7 @@ function smooth(state, other, time) {
     const r = puckRadius(state);
     view.puck.x = clamp(x + (puck.x - x) * ease, r, W - r);
     view.puck.y = clamp(y + (puck.y - y) * ease, PUCK_R, L - PUCK_R);
-  } else {
-    view.trail.length = 0;
   }
-  leaveTrail(view, puckRadius(state), time);
   return (state.view = view);
 }
 
@@ -745,9 +660,8 @@ export function draw(ctx, w, h, state, me, time, localInput) {
   const view = smooth(state, other, time);
   const puckR = puckRadius(state);
   const px = sx(view.puck.x), py = sy(view.puck.y);
-  drawTrail(ctx, view.trail, time, sx, sy, s);
   drawPad(ctx, px, py, puckR * s, view.puck.x * 0.04);
-  drawBloom(ctx, px, py, puckR * s, (puckR - PUCK_R) / (PUCK_R * (GIANT_SCALE - 1)), time);
+  drawBloom(ctx, px, py, puckR * s, (puckR - PUCK_R) / (PUCK_R * (GIANT_SCALE - 1)));
 
   drawPaddle(ctx, state, other, sx(view.paddle.x), sy(view.paddle.y), paddleRadius(state.players[other]) * s, time);
 
@@ -759,23 +673,7 @@ export function draw(ctx, w, h, state, me, time, localInput) {
   }
   drawPaddle(ctx, state, mine, sx(at.x), sy(at.y), r * s, time);
 
-  if (state.pause > 0) drawParty(ctx, state, ox, oy, s, time);
   drawEvents(ctx, state, sx, sy, s, middle);
-}
-
-// After a goal: ripples and the scorer's animal. (main.js draws the end-of-round dance.)
-function drawParty(ctx, state, ox, oy, s, time) {
-  const scorer = 1 - state.scoredOn;
-  if (scorer !== 0 && scorer !== 1) return;
-  const cx = ox + (W / 2) * s, cy = oy + MID * s;
-  ctx.strokeStyle = PLAYER_COLORS[scorer];
-  ctx.lineWidth = 2.5 * s;
-  for (let k = 0; k < 3; k++) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, (8 + ((time * 40 + k * 16) % 48)) * s, 0, TAU);
-    ctx.stroke();
-  }
-  drawPaddle(ctx, state, scorer, cx, cy, 14 * s, time);
 }
 
 export function drawCard(ctx, size) {
@@ -796,4 +694,9 @@ export function drawCard(ctx, size) {
   drawRing(ctx, 38 * u, 76 * u, 14 * u, 0);
   drawRing(ctx, 62 * u, 24 * u, 14 * u, 1);
   drawPad(ctx, 58 * u, 54 * u, 12 * u, -0.6);
+}
+
+// The final scores for the end screen: goals. { players: [a, b], crab: null }.
+export function finalScores(state) {
+  return { players: [state.scores[0], state.scores[1]], crab: null };
 }

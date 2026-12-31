@@ -358,4 +358,14 @@ test('team draw runs without bad numbers', () => {
   berry.draw(fakeCanvas(), 1024, 768, s, 1, 4, null);
 });
 
+test('finalScores gives each side a number for the end screen', () => {
+  const s = berry.create({ players: [{ animal: 'frog', easy: false }, { animal: 'duck', easy: false }], seed: 3 });
+  const f = berry.finalScores(s);
+  assert.equal(f.players.length, 2);
+  assert.equal(f.players[0], 0);
+  assert.equal(f.crab, null);
+  const t = berry.create({ players: [{ animal: 'frog', easy: false }, { animal: 'duck', easy: false }], seed: 3, team: true });
+  assert.equal(berry.finalScores(t).crab, 0);
+});
+
 done();

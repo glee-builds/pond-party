@@ -131,4 +131,8 @@ In team mode the crab never collects a surprise.
 
 ## Cheering without sound
 
-There is no sound, so good moments are shown: the animal chomps and grins when it eats, paint splashes, the lily pad leaves a ripple trail, a goal sends up stars. These effects are drawing only. They are driven by events the rules record in the state (for example `state.events`, a short list of recent things with the step they happened on) so that the guest sees them too; they never change the rules.
+There is no sound, so good moments are shown: the animal chomps and grins when it eats, paint splashes, a goal sends up stars. Hockey keeps these to a minimum on purpose (see `docs/decisions.md`). These effects are drawing only. They are driven by events the rules record in the state (for example `state.events`, a short list of recent things with the step they happened on) so that the guest sees them too; they never change the rules.
+
+## End screen tally
+
+Each game exports `finalScores(state)`, returning `{ players: [a, b], crab: number | null }`. `main.js` calls it on both devices when the round ends (the guest already holds the final snapshot) and draws the tally.
