@@ -1,0 +1,33 @@
+# pond-party: working rules for Claude Code
+
+Shared rules for all coding projects are in `../CLAUDE.md`, and they apply here. This file adds this project's rules. The full decision history is in `docs/decisions.md`; when a decision changes, update that file and note why.
+
+## Workflow
+
+- **Never commit directly to `main`.** The first commit was the only exception. All work goes on a branch and reaches `main` through a pull request that the owner merges.
+
+## Locked decisions
+
+- **Code:** plain HTML, CSS, and JavaScript ES modules. No framework, no build step, no dependencies.
+- **Repo:** public. Nothing in it, or in commits and pull requests, describes a family member. Write "the player".
+- **Hosting:** GitHub Pages from `main`.
+- **Data:** only the chosen animal and the "go easy" switch, in `localStorage`.
+- **Network:** one allowed outside connection, the room relay in `src/config.js`. No analytics, fonts, CDNs or other requests.
+- **Testing:** `tests/*.test.js` use `tests/harness.js`. Run all with `sh tools/test.sh` (uses Node if present, else macOS `jsc`).
+- **No sound.**
+
+## Design rules
+
+Kids' app rules in `../CLAUDE.md` apply. In addition:
+
+- No words are needed to play. Any text is a bonus for the grown-up.
+- Players are told apart by pattern and shape as well as color (spots and stripes).
+- A round never ends on a losing screen: both animals dance and the winner gets a crown.
+
+## Repo layout
+
+See `docs/architecture.md`.
+
+## Preview locally
+
+`python3 -m http.server 8000`, then open http://localhost:8000. Open a second tab to be the second player.

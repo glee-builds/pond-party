@@ -1,0 +1,72 @@
+import { test, assert, done } from './harness.js';
+import { createSession } from '../src/net/session.js';
+
+// A pretend relay living in memory: one host, one guest, messages delivered at once.
+function fakeNet() {
+  const room = { host: null, guests: {} };
+  return {
+    async openHost() {
+      const h = { onJoin() {}, onLeave(fn) { h._leave = fn; }, onMessage(fn) { h._msg = fn; }, onClose() {},
+        send(id, m) { const g = room.guests[id]; if (g && g._msg) g._msg(JSON.parse(JSON.stringify(m))); }, close() {} };
+      room.host = h; return h;
+    },
+    async openGuest() {
+      if (!room.host) throw Object.assign(new Error('notfound'), { code: 'notfound' });
+      const id = 'g1';
+      const g = { onMessage(fn) { g._msg = fn; }, onClose() {}, send(m) { room.host._msg(id, JSON.parse(JSON.stringify(m))); }, close() {} };
+      room.guests[id] = g; return g;
+    },
+  };
+}
+
+const tick = () => new Promise((r) => r());
+
+async function run() {
+  const net = fakeNet();
+  const host = createSession({ relayUrl: 'x', net, profile: { animal: 'turtle' } });
+  const guest = createSession({ relayUrl: 'x', net, profile: { animal: 'fish', easy: true } });
+  const got = { hostStart: null, guestStart: null, input: null, snap: null, end: null, pick: null };
+  host.on('pick', (g) => { got.pick = g; host.startGame(g, 7); });
+  host.on('start', (m) => { got.hostStart = m; });
+  host.on('input', (i) => { got.input = i; });
+  guest.on('start', (m) => { got.guestStart = m; });
+  guest.on('snap', (x) => { got.snap = x; });
+  guest.on('end', (w) => { got.end = w; });
+
+  const code = await host.host();
+  await guest.join(code);
+  await tick();
+
+  test('guest is in the lobby with its animal', () => {
+    assert.equal(host.lobby.players[1].animal, 'fish');
+    assert.equal(host.lobby.players[1].here, true);
+    assert.equal(guest.lobby.players[0].animal, 'turtle');
+    assert.equal(guest.me, 1);
+  });
+  guest.setProfile({ animal: 'otter' });
+  test('guest can change animal', () => { assert.equal(host.lobby.players[1].animal, 'otter'); assert.equal(guest.lobby.players[1].animal, 'otter'); });
+
+  guest.pickGame('berry');
+  test('a guest pick starts the round on both devices', () => {
+    assert.equal(got.pick, 'berry');
+    assert.equal(got.hostStart.game, 'berry');
+    assert.equal(got.guestStart.game, 'berry');
+    assert.equal(got.guestStart.seed, 7);
+    assert.equal(got.guestStart.players[1].easy, true);
+  });
+  guest.sendInput({ x: 1, y: 2, down: true });
+  host.sendSnap({ a: 1 });
+  host.endRound(1);
+  test('input, snapshot and end travel', () => { assert.equal(got.input.x, 1); assert.equal(got.snap.a, 1); assert.equal(got.end, 1); });
+  host.toLobby();
+  test('back to lobby clears playing', () => { assert.equal(host.playing, false); assert.equal(guest.playing, false); });
+
+  const solo = createSession({ relayUrl: 'x', net, profile: { animal: 'frog' } });
+  let soloStart = null;
+  solo.on('pick', (g) => solo.startGame(g, 1));
+  solo.on('start', (m) => { soloStart = m; });
+  solo.solo(); solo.pickGame('paint');
+  test('solo starts with a computer player', () => { assert.equal(soloStart.game, 'paint'); assert(solo.lobby.players[1].bot); });
+  done();
+}
+run();

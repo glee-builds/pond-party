@@ -1,0 +1,109 @@
+# How Pond Party is put together
+
+## Files
+
+```
+index.html            the page: one <canvas id="game"> and one <div id="ui">
+styles.css            menu styles
+manifest.webmanifest  lets the game install to a home screen
+assets/               icons
+src/config.js         settings (relay address, animal and game lists)
+src/main.js           joins everything: screens, session, the game loop
+src/animals.js        draws the six animals on a canvas
+src/ui/screens.js     the menu screens (start, join, lobby), built from DOM buttons
+src/net/codes.js      room codes and their pictures
+src/net/relay.js      WebSocket connection to the relay
+src/net/session.js    the room: lobby, start, input, snapshots (see the comment at its top)
+src/games/common.js   helpers shared by the games
+src/games/paint.js    Paint the pond
+src/games/berry.js    Berry grab
+src/games/hockey.js   Lily pad hockey
+tests/                one *.test.js per module, using tests/harness.js
+tools/test.sh         runs the tests
+```
+
+## Who runs the game
+
+The device that made the room (the host, player 0) runs the rules 30 times a second and sends the other device (the guest, player 1) a snapshot after every step or two. The guest sends only its finger position. In "play alone" the host device also plays player 1 with a simple computer player.
+
+## The game module contract
+
+Every game in `src/games/` exports exactly these. `main.js` treats all games the same way.
+
+```js
+export const id = 'paint';            // matches GAMES in src/config.js
+export const snapEvery = 2;           // host sends a snapshot every N steps (1 for hockey)
+
+// A new round. opts = { players: [{ animal, easy }, { animal, easy }], seed }
+// Returns the whole game state as a plain object. Must include:
+//   state.over   (boolean)  true once the round is finished
+//   state.winner (0 | 1 | -1) set when over; -1 is a tie
+//   state.players[i].animal, .easy
+export function create(opts) {}
+
+// HOST ONLY. Advance the rules by dt seconds (dt is 1/30).
+// inputs = [input0, input1]; each is { x, y, down } in this game's own units, or null if that
+// player has not touched the screen yet. Must be safe with junk values (NaN, huge numbers,
+// missing fields): clamp and ignore, never throw. Changes state in place. Does nothing once over.
+export function step(state, inputs, dt) {}
+
+// HOST: a small JSON-safe picture of the state for the guest (keep it under about 2 KB).
+export function snapshot(state) {}
+// GUEST: bring my copy of the state up to date. Must be safe with junk from the network.
+// May keep the previous positions so draw() can glide between them.
+export function applySnapshot(state, snap) {}
+
+// Turn a finger position in canvas pixels into this game's units for player `me` (0 or 1).
+// w, h are the canvas size in CSS pixels. Returns { x, y, down: true }.
+export function toInput(px, py, w, h, me) {}
+
+// Draw one frame. ctx is a 2D canvas context already scaled so 1 unit = 1 CSS pixel.
+// me is which player this device is. time is seconds since the round began (for wobbles).
+// localInput is this device's latest input (or null); hockey uses it to draw my own paddle
+// with no delay. Draw the whole canvas, including the background.
+export function draw(ctx, w, h, state, me, time, localInput) {}
+
+// The computer player's input for player `me`, in the same shape step() takes. Gentle, not perfect.
+export function bot(state, me, time) {}
+
+// Draw this game's picture for its card in the game picker, inside a size x size square at 0,0.
+export function drawCard(ctx, size) {}
+```
+
+Rules for game modules:
+
+- No DOM access, no network, no `Date.now()` or `Math.random()` inside `create`, `step`, `snapshot`, `applySnapshot` or `bot`. Use `makeRandom(seed)` from `common.js`. That keeps the rules testable.
+- Players are told apart by pattern as well as color: player 0 is orange with spots, player 1 is purple with stripes (`PLAYER_COLORS` in `common.js`).
+- "Go easy" (`players[i].easy`) multiplies that player's speed (and hockey paddle size) by `EASY_FACTOR` from `config.js`.
+- No countdown timers and no text. Progress is shown with pictures.
+- Portrait phone first. The canvas can be any size from 320x560 up to a tablet in either direction; fit the field with `fitField` and fill the rest with pond water.
+
+## Animals
+
+```js
+import { drawAnimal } from '../animals.js';
+// Draws one animal centered at (x, y) inside a circle of radius r, seen from above/front, cartoon style.
+// opts: { player: 0 | 1 | null   pattern and accent color for that player (null = plain)
+//         round: 0..1            how much rounder than normal (berry grab)
+//         crown: boolean         draw a small crown above it
+//         bob: number            seconds, drives a gentle wobble or dance
+//         flip: boolean          face left instead of right }
+drawAnimal(ctx, animalId, x, y, r, opts);
+```
+
+## Screens
+
+`src/ui/screens.js` exports `createScreens(root, handlers)` and returns an object with:
+
+```js
+showHome()                      // two big picture buttons: make a room, join a room; a smaller play-alone button
+showHosting(code)               // the four pictures of the code, large, and a waiting animation
+showJoin(state)                 // the 20-picture pad, four slots filling in; state = { wrong: boolean, busy: boolean }
+showLobby(lobby, me, canPick)   // both animals, the six-animal chooser, the three game cards (dim if !canPick)
+showPlaying()                   // hides the menus, leaves a small exit button in a corner
+showNotice(kind)                // 'lost' | 'hostleft' | 'unreachable': a picture notice with one OK button
+```
+
+handlers: `onHost()`, `onJoin()` (open the pad), `onCode(code)`, `onSolo()`, `onAnimal(id)`, `onGame(id)`, `onEasy(boolean)`, `onBack()` (leave the room / go home).
+
+The "go easy" switch sits behind a small gear that must be held for two seconds.
