@@ -6,6 +6,10 @@ Three little games for two players on two devices. One device makes a room and s
 - **Berry grab.** Eat the berries as they plop in.
 - **Lily pad hockey.** Slide the lily pad into the other goal. Each screen shows the whole table, so the players can sit anywhere.
 
+Each game has an occasional lucky surprise: a golden berry worth three, a rainbow bubble that paints a big splash, or a giant lily pad.
+
+A switch in the lobby chooses between playing against each other and playing together against a clumsy computer crab (painting and berries).
+
 No sound, no reading needed, no accounts, no ads.
 
 ## Run it on your computer

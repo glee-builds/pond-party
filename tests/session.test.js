@@ -61,6 +61,25 @@ async function run() {
   host.toLobby();
   test('back to lobby clears playing', () => { assert.equal(host.playing, false); assert.equal(guest.playing, false); });
 
+  // Together mode: either player can switch it, hockey is refused, and the round starts as a team round.
+  got.hostStart = null; got.guestStart = null; got.pick = null;
+  guest.setMode('team');
+  test('a guest can switch to team mode', () => { assert.equal(host.lobby.mode, 'team'); assert.equal(guest.lobby.mode, 'team'); });
+  guest.pickGame('hockey'); host.pickGame('hockey');
+  test('hockey cannot be picked in team mode', () => { assert.equal(got.pick, null); assert.equal(host.playing, false); });
+  host.pickGame('paint');
+  test('a team round starts with the team flag on both devices', () => {
+    assert.equal(got.hostStart.team, true);
+    assert.equal(got.guestStart.team, true);
+  });
+  host.endRound(2);
+  test('the team-won result travels', () => { assert.equal(got.end, 2); });
+  host.toLobby();
+  host.setMode('nonsense');
+  test('an unknown mode is ignored', () => { assert.equal(host.lobby.mode, 'team'); });
+  host.setMode('versus');
+  test('back to versus', () => { assert.equal(guest.lobby.mode, 'versus'); });
+
   const solo = createSession({ relayUrl: 'x', net, profile: { animal: 'frog' } });
   let soloStart = null;
   solo.on('pick', (g) => solo.startGame(g, 1));

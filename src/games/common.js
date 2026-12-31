@@ -39,3 +39,13 @@ export function fitField(w, h, fw, fh, pad = 0) {
 export const PLAYER_COLORS = ['#ff8a3d', '#8a5cf6'];
 export const PLAYER_LIGHT = ['#ffc79e', '#c9b3ff'];
 export const POND = { water: '#3ba7d9', deep: '#2a8cc0', light: '#7ccbee', pad: '#4cb65a', padDark: '#2f8f45' };
+
+// The clumsy crab that both players team up against in "together" mode. Red, drawn with a
+// zigzag pattern so it can be told apart from both players without color.
+export const CRAB_COLOR = '#e5484d';
+export const CRAB_LIGHT = '#f7a6a8';
+
+// Who won a round. 0 or 1: that player. TIE: nobody. In together mode: TEAM_WON or CRAB_WON.
+export const TIE = -1;
+export const TEAM_WON = 2;
+export const CRAB_WON = 3;

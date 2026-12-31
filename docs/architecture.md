@@ -104,6 +104,31 @@ showPlaying()                   // hides the menus, leaves a small exit button i
 showNotice(kind)                // 'lost' | 'hostleft' | 'unreachable': a picture notice with one OK button
 ```
 
-handlers: `onHost()`, `onJoin()` (open the pad), `onCode(code)`, `onSolo()`, `onAnimal(id)`, `onGame(id)`, `onEasy(boolean)`, `onBack()` (leave the room / go home).
+handlers: `onHost()`, `onJoin()` (open the pad), `onCode(code)`, `onSolo()`, `onAnimal(id)`, `onGame(id)`, `onMode('versus' | 'team')`, `onEasy(boolean)`, `onBack()` (leave the room / go home).
 
 The "go easy" switch sits behind a small gear that must be held for two seconds.
+
+## Together mode (team against the crab)
+
+The lobby has a mode, `'versus'` or `'team'` (`lobby.mode`). Either player can change it. In team mode the two players are on the same side against a slow, clumsy computer crab. Only the games in `TEAM_GAMES` (`src/config.js`) can be played in team mode: paint and berry.
+
+- `create(opts)` gets `opts.team` (boolean). In team mode the state has `state.team = true` and a third swimmer, `state.crab`, which the rules move inside `step()` on the host (deterministic: state and step count only). The crab is slow and clumsy on purpose: two players who keep moving should win nearly every time, yet it must visibly do something so there is a little tension.
+- The team's score is both players' scores added together, against the crab's.
+- `state.winner` in team mode is `TEAM_WON` (2) or `CRAB_WON` (3) from `common.js`. An equal score counts as `TEAM_WON`.
+- Each player keeps their own color and pattern. The crab is red (`CRAB_COLOR`) with a zigzag pattern.
+- `snapshot()` and `applySnapshot()` carry the crab. `bot()` still plays player 1 in "play alone", as a teammate.
+- `drawAnimal(ctx, 'crab', x, y, r, { bob, crown })` draws the crab. It is not in the animal chooser.
+
+## Lucky surprises
+
+Every game has an occasional lucky surprise, placed with the round's seeded random source so both devices agree and tests can repeat it. They are there so that luck, not only skill, decides some rounds.
+
+- Berry grab: a golden berry worth three.
+- Paint the pond: a rainbow bubble; the player who swims into it paints a big splash.
+- Lily pad hockey: now and then the lily pad grows giant for a few seconds, so it is easy to hit.
+
+In team mode the crab never collects a surprise.
+
+## Cheering without sound
+
+There is no sound, so good moments are shown: the animal chomps and grins when it eats, paint splashes, the lily pad leaves a ripple trail, a goal sends up stars. These effects are drawing only. They are driven by events the rules record in the state (for example `state.events`, a short list of recent things with the step they happened on) so that the guest sees them too; they never change the rules.

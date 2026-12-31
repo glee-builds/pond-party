@@ -16,3 +16,8 @@ export const STEP_HZ = 30;
 
 // "Go easy" slows that player's animal (and shrinks its hockey paddle) by this factor.
 export const EASY_FACTOR = 0.7;
+
+// 'versus': the two players play against each other. 'team': they play together against the crab.
+export const MODES = ['versus', 'team'];
+// Games that can be played in team mode. Hockey is versus only.
+export const TEAM_GAMES = ['paint', 'berry'];

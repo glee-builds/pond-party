@@ -22,14 +22,15 @@
     import { createScreens } from '../src/ui/screens.js';
 
     const lobby = { players: [{ animal: 'frog', easy: false, here: true }, { animal: 'duck', easy: false, here: true }] };
-    const alone = () => ({ players: [lobby.players[0], { ...lobby.players[1], here: false }] });
+    const alone = () => ({ mode: lobby.mode, players: [lobby.players[0], { ...lobby.players[1], here: false }] });
     let shown = () => {};
 
     const handlers = {};
-    for (const name of ['onHost', 'onJoin', 'onCode', 'onSolo', 'onAnimal', 'onGame', 'onEasy', 'onBack']) {
+    for (const name of ['onHost', 'onJoin', 'onCode', 'onSolo', 'onAnimal', 'onGame', 'onEasy', 'onMode', 'onBack']) {
       handlers[name] = (...args) => {
         console.log(name, ...args);
         if (name === 'onAnimal') { lobby.players[0].animal = args[0]; shown(); }
+        if (name === 'onMode') { lobby.mode = args[0]; shown(); }
         if (name === 'onEasy') { lobby.players[0].easy = args[0]; shown(); }
       };
     }
@@ -44,6 +45,8 @@
       lobby: () => screens.showLobby(structuredClone(lobby), 0, true),
       'lobby-alone': () => screens.showLobby(alone(), 0, false),
       'lobby-guest': () => screens.showLobby(structuredClone(lobby), 1, false),
+      'lobby-team': () => screens.showLobby(structuredClone(lobby), 0, true),
+      'lobby-team-nopick': () => screens.showLobby(structuredClone(lobby), 1, false),
       playing: () => screens.showPlaying(),
       lost: () => screens.showNotice('lost'),
       hostleft: () => screens.showNotice('hostleft'),
@@ -59,6 +62,7 @@
       bar.append(b);
     };
     const open = (name) => {
+      lobby.mode = name.startsWith('lobby-team') ? 'team' : 'versus';
       shown = name.startsWith('lobby') ? views[name] : () => {};
       views[name]();
     };

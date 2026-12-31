@@ -1,10 +1,10 @@
-// Draws the six animals with plain canvas paths.
+// Draws the six animals (and the team-mode crab) with plain canvas paths.
 //
 // Every animal is drawn in "unit space": the circle it must fit in has radius 1,
 // with (0, 0) in the middle and y pointing down. drawAnimal() moves and scales the
 // canvas first, so the animal functions never need to know the real size.
 
-import { PLAYER_COLORS } from './games/common.js';
+import { PLAYER_COLORS, CRAB_COLOR, CRAB_LIGHT } from './games/common.js';
 
 export const ANIMAL_COLORS = {
   frog: '#7ed348',
@@ -13,6 +13,7 @@ export const ANIMAL_COLORS = {
   fish: '#ff7896',
   otter: '#a8714a',
   dragonfly: '#2fc9a6',
+  crab: CRAB_COLOR,       // the computer opponent: not in the animal chooser
 };
 
 const INK = '#1f2d3a';
@@ -273,6 +274,62 @@ function dragonfly(ctx, w, player) {
   band(ctx, player, 0.26, 0.34 * w);
 }
 
+// One crab claw: a disc with a wedge cut out, the cut pointing up and outward.
+function claw(ctx, x, y, side, open, fill, line) {
+  const aim = -Math.PI / 2 + side * 0.3;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.arc(x, y, 0.24, aim + open, aim - open + TAU);
+  ctx.closePath();
+  paint(ctx, fill, line);
+}
+
+// The silly crab, seen from the front. It has no swim band (`player` is ignored);
+// its zigzag is its own pattern. With `bob` (seconds) the claws snap open and shut.
+function crab(ctx, w, player, bob) {
+  const shell = ANIMAL_COLORS.crab, line = '#8e1f28';
+  const open = Number.isFinite(bob) ? 0.08 + 0.55 * Math.abs(Math.sin(bob * 8)) : 0.42;
+  ctx.beginPath();                               // little legs and the two arms
+  for (let s = -1; s <= 1; s += 2) {
+    ctx.moveTo(s * 0.45, 0.3); ctx.lineTo(s * 0.77, 0.36); ctx.lineTo(s * 0.85, 0.5);
+    ctx.moveTo(s * 0.4, 0.45); ctx.lineTo(s * 0.66, 0.57); ctx.lineTo(s * 0.68, 0.72);
+    ctx.moveTo(s * 0.25, 0.5); ctx.lineTo(s * 0.38, 0.72); ctx.lineTo(s * 0.34, 0.86);
+    ctx.moveTo(s * 0.45, 0.1); ctx.quadraticCurveTo(s * 0.8, 0.05, s * 0.67, -0.3);
+  }
+  ctx.strokeStyle = line;
+  ctx.lineWidth = 0.15;
+  ctx.stroke();
+  claw(ctx, -0.66, -0.37, -1, open, shell, line);
+  claw(ctx, 0.66, -0.37, 1, open, shell, line);
+  ctx.beginPath();                               // eye stalks, one taller than the other
+  ctx.moveTo(-0.17, -0.05); ctx.lineTo(-0.23, -0.5);
+  ctx.moveTo(0.17, -0.05); ctx.lineTo(0.23, -0.39);
+  ctx.strokeStyle = line;
+  ctx.lineWidth = 0.14;
+  ctx.stroke();
+  blob(ctx, 0, 0.24, 0.62 * w, 0.43, shell, line);   // wide shell
+  // Goofy eyes: each one looks its own way.
+  for (const [x, y, r, lookX, lookY] of [[-0.23, -0.52, 0.19, -0.3, -0.25], [0.23, -0.4, 0.16, 0.35, 0.3]]) {
+    blob(ctx, x, y, r, r, WHITE, line);
+    dot(ctx, x + lookX * r, y + lookY * r, r * 0.52, r * 0.52, INK);
+  }
+  dot(ctx, -0.4 * w, 0.2, 0.1, 0.07, CRAB_LIGHT);    // cheeks
+  dot(ctx, 0.4 * w, 0.2, 0.1, 0.07, CRAB_LIGHT);
+  ctx.beginPath();                               // wobbly smile
+  ctx.moveTo(-0.24, 0.12);
+  ctx.bezierCurveTo(-0.12, 0.32, -0.02, 0.14, 0.06, 0.22);
+  ctx.bezierCurveTo(0.14, 0.3, 0.2, 0.2, 0.25, 0.09);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = LINE;
+  ctx.stroke();
+  ctx.beginPath();                               // zigzag across the shell
+  ctx.moveTo(-0.42 * w, 0.46);
+  [-0.28, -0.14, 0, 0.14, 0.28, 0.42].forEach((x, i) => ctx.lineTo(x * w, i % 2 ? 0.46 : 0.57));
+  ctx.strokeStyle = WHITE;
+  ctx.lineWidth = 0.09;
+  ctx.stroke();
+}
+
 // A small gold crown whose bottom edge sits at height `y`.
 function crown(ctx, y) {
   ctx.beginPath();
@@ -288,9 +345,9 @@ function crown(ctx, y) {
   dot(ctx, 0, y - 0.11, 0.06, 0.06, '#ff5d7a');
 }
 
-const DRAWERS = { frog, duck, turtle, fish, otter, dragonfly };
+const DRAWERS = { frog, duck, turtle, fish, otter, dragonfly, crab };
 // Where the bottom of the crown goes for each animal (top of its head).
-const CROWN_Y = { frog: -0.64, duck: -0.76, turtle: -0.75, fish: -0.6, otter: -0.72, dragonfly: -0.68 };
+const CROWN_Y = { frog: -0.64, duck: -0.76, turtle: -0.75, fish: -0.6, otter: -0.72, dragonfly: -0.68, crab: -0.6 };
 
 export function drawAnimal(ctx, animalId, x, y, r, opts) {
   const o = opts || {};
@@ -305,11 +362,21 @@ export function drawAnimal(ctx, animalId, x, y, r, opts) {
     const beat = Math.sin(o.bob * 5);
     ctx.translate(0, (0.02 - Math.abs(beat) * 0.07) * r);   // little hop
     ctx.rotate(beat * 0.09);                                // about 5 degrees each way
+    if (id === 'crab') {                                    // the crab rocks side to side more
+      ctx.translate(beat * 0.04 * r, 0);
+      ctx.rotate(beat * 0.07);
+    }
   }
   ctx.scale(o.flip ? -size : size, size);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  DRAWERS[id](ctx, w, o.player);
-  if (o.crown) crown(ctx, CROWN_Y[id]);
+  DRAWERS[id](ctx, w, o.player, o.bob);
+  if (o.crown) {
+    if (id === 'crab') {                         // clumsy: its crown sits crooked
+      ctx.translate(0.05, CROWN_Y.crab);
+      ctx.rotate(0.3);
+      crown(ctx, 0);
+    } else crown(ctx, CROWN_Y[id]);
+  }
   ctx.restore();
 }

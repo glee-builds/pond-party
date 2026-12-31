@@ -371,6 +371,28 @@ h1 {
 }
 .tick .pic { stroke-width: 7; }
 
+/* the two-way switch: play against each other, or together against the crab */
+.modes {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: max(18px, 4cqw);
+  width: 100%;
+  padding-block: 2px;
+}
+.mode {
+  position: relative;
+  width: min(42cqw, 220px);
+  height: clamp(56px, 10cqh, 88px);
+  padding: 4px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.55);
+}
+.mode .art { display: block; width: 100%; height: 100%; }
+.mode.on { background: var(--white); box-shadow: 0 0 0 4px var(--ink), 0 0 0 8px var(--sun); }
+.mode .tick { display: none; width: 24px; height: 24px; right: -8px; bottom: -8px; }
+.mode.on .tick { display: block; }
+
 .games {
   position: relative;
   flex: none;
@@ -381,6 +403,7 @@ h1 {
   padding-bottom: 8px;
 }
 .card {
+  position: relative;
   width: min(30cqw, 23cqh, 240px);
   aspect-ratio: 1;
   padding: 6px;
@@ -391,6 +414,28 @@ h1 {
 .card .art { display: block; width: 100%; height: 100%; border-radius: 12px; }
 .card:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 rgb(0 0 0 / 0.22); }
 .closed .card { opacity: 0.4; filter: grayscale(0.8); }
+/* team mode: a "versus only" picture on games that are off, a crab on the others */
+.card.off { background: #c9d6de; box-shadow: none; }
+.card.off .art { opacity: 0.3; filter: grayscale(1); }
+.badge { position: absolute; pointer-events: none; }
+.with-crab {
+  top: -2px;
+  right: -4px;
+  width: min(42%, 68px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--white);
+  border: 2px solid var(--ink);
+}
+.only-versus {
+  left: 4%;
+  bottom: 6%;
+  width: 92%;
+  height: 46%;
+  border-radius: 12px;
+  background: var(--white);
+  border: 2px solid var(--ink);
+}
 .friend-wait {
   position: absolute;
   left: 50%;
@@ -411,9 +456,27 @@ h1 {
 }
 
 @container (orientation: landscape) and (max-height: 620px) {
+  .mode { width: min(17cqw, 150px); height: clamp(56px, 18cqh, 80px); }
   .animals { --a: clamp(48px, min(11cqw, 17cqh), 90px); grid-template-columns: repeat(6, var(--a)); }
   .card { width: min(24cqw, 30cqh); }
   .friend-wait { width: min(24cqw, 30cqh); }
+}
+/* a short sideways phone: the mode switch sits beside the game cards to save height */
+@media (orientation: landscape) and (max-height: 520px) {
+  .lobby {
+    display: grid;
+    grid-template-columns: auto auto;
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-areas: "players players" "animals animals" "modes games";
+    justify-content: center;
+    justify-items: center;
+    align-items: center;
+    column-gap: 4cqw;
+  }
+  .players { grid-area: players; align-self: stretch; }
+  .animals { grid-area: animals; }
+  .modes { grid-area: modes; width: auto; }
+  .games { grid-area: games; width: auto; }
 }
 @container (min-width: 700px) and (min-height: 620px) {
   .animals { --a: min(13cqw, 13cqh, 120px); grid-template-columns: repeat(6, var(--a)); gap: 16px; }

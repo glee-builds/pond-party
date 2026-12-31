@@ -1,6 +1,6 @@
 // The menu screens. Every show* call replaces what is inside `root`.
 // The contract is in docs/architecture.md, "Screens".
-import { ANIMALS } from '../config.js';
+import { ANIMALS, MODES, TEAM_GAMES } from '../config.js';
 import { CODE_ALPHABET } from '../net/codes.js';
 import { drawAnimal } from '../animals.js';
 import * as paint from '../games/paint.js';
@@ -84,6 +84,45 @@ const PICTURES = {
     line('M50 50 L68 15 A39 39 0 1 1 46 11 Z', { class: 'fill-leaf' })),
   arrowDown: () => svg('0 0 48 32', line('M6 4 H42 L24 28 Z', { class: 'fill-sun' })),
 };
+
+const MODE_LABELS = {
+  versus: 'Play against each other',
+  team: 'Play together against the crab',
+};
+
+// A spiky star, for "against".
+function starBurst(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const reach = i % 2 ? r * 0.5 : r;
+    const a = (i * Math.PI) / 8;
+    ctx.lineTo(x + reach * Math.cos(a), y + reach * Math.sin(a));
+  }
+  ctx.closePath();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(1.5, r * 0.18);
+  ctx.strokeStyle = '#123a52';
+  ctx.stroke();
+  ctx.fillStyle = '#ffd84d';
+  ctx.fill();
+}
+
+// The two players' animals facing each other with a star between them.
+function drawVersus(ctx, w, h, players) {
+  const r = Math.min(h * 0.48, w * 0.21);
+  drawAnimal(ctx, players[0].animal, w / 2 - r * 1.45, h / 2, r, { player: 0 });
+  drawAnimal(ctx, players[1].animal, w / 2 + r * 1.45, h / 2, r, { player: 1, flip: true });
+  starBurst(ctx, w / 2, h / 2, r * 0.55);
+}
+
+// The two animals together on the left, a star, then the crab.
+function drawTeam(ctx, w, h, players) {
+  const r = Math.min(h * 0.4, w * 0.15);
+  drawAnimal(ctx, players[0].animal, w / 2 - r * 2.25, h / 2, r, { player: 0 });
+  drawAnimal(ctx, players[1].animal, w / 2 - r * 0.6, h / 2, r, { player: 1 });
+  starBurst(ctx, w / 2 + r * 0.8, h / 2, r * 0.5);
+  drawAnimal(ctx, 'crab', w / 2 + r * 2.2, h / 2, r * 1.1);
+}
 
 // Three rings that spread out, one after another.
 const ripples = () => el('span', { class: 'ripples', 'aria-hidden': 'true' },
@@ -300,6 +339,7 @@ export function createScreens(root, handlers) {
   function buildLobby() {
     const players = el('div', { class: 'players' });
     const animals = el('div', { class: 'animals' });
+    const modes = el('div', { class: 'modes', role: 'radiogroup', 'aria-label': 'Way to play' });
     const games = el('div', { class: 'games' });
     let lobby = null, me = 0, shown = '';
 
@@ -320,8 +360,21 @@ export function createScreens(root, handlers) {
 
     const gear = holdButton('round gear', 'Grown-up settings', 2000, () => { panel.hidden = false; }, PICTURES.gear());
 
+    // The two mode buttons are made once; fill() only moves the ring and tick.
+    const modeButtons = MODES.map((mode) => {
+      const draw = mode === 'team' ? drawTeam : drawVersus;
+      const b = tap('mode', MODE_LABELS[mode], () => {
+        if (typeof handlers.onMode === 'function') handlers.onMode(mode);
+      }, picture('art', (ctx, w, h) => draw(ctx, w, h, lobby.players)),
+        el('span', { class: 'tick' }, PICTURES.check()));
+      b.setAttribute('role', 'radio');
+      b.dataset.mode = mode;
+      return b;
+    });
+    modes.append(...modeButtons);
+
     setScreen('lobby', screen('lobby',
-      el('nav', {}, backButton(), gear), players, animals, games), panel);
+      el('nav', {}, backButton(), gear), players, animals, modes, games), panel);
 
     function fillPlayer(p, i) {
       const mine = i === me;
@@ -346,12 +399,29 @@ export function createScreens(root, handlers) {
         return b;
       }));
 
+      const team = lobby.mode === 'team';     // anything else means versus
+      for (const b of modeButtons) {
+        const on = b.dataset.mode === (team ? 'team' : 'versus');
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+      }
+
       games.classList.toggle('closed', !canPick);
       const cards = GAME_CARDS.map((g) => {
-        const card = tap('card', g.label, () => handlers.onGame(g.id), picture('art', (ctx, w, h) => {
-          g.draw(ctx, Math.min(w, h));
-        }, true));
-        card.disabled = !canPick;
+        // In team mode some games cannot be played; the others get the crab joining in.
+        const off = team && !TEAM_GAMES.includes(g.id);
+        let badge = null;
+        if (off) {
+          badge = picture('badge only-versus', (ctx, w, h) => drawVersus(ctx, w, h, lobby.players), true);
+        } else if (team) {
+          badge = picture('badge with-crab', (ctx, w, h) => {
+            drawAnimal(ctx, 'crab', w / 2, h / 2, Math.min(w, h) * 0.48);
+          }, true);
+        }
+        const card = tap(`card${off ? ' off' : ''}`, off ? `${g.label}, versus only` : g.label,
+          () => handlers.onGame(g.id),
+          picture('art', (ctx, w, h) => { g.draw(ctx, Math.min(w, h)); }, true), badge);
+        card.disabled = !canPick || off;
         return card;
       });
       const wait = canPick ? null : el('div', { class: 'friend-wait', role: 'img', 'aria-label': 'Waiting for a friend' },
