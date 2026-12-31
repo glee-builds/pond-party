@@ -332,21 +332,30 @@ export function toInput(px, py, w, h, me) {
 
 // The computer player is deliberately easy to beat: it takes a moment to notice a new berry,
 // wobbles off course, and paddles slower than a person can.
-export function bot(state, me, time) {
+// `level` is 'easy', 'medium' or 'hard' (anything else means medium): how soon it notices a
+// berry, how fast it swims and how straight it aims.
+const BOT_SKILL = {
+  easy: { notice: 1.6, speed: 0.42, wobble: 8 },
+  medium: { notice: 0.8, speed: 0.65, wobble: 5 },
+  hard: { notice: 0.3, speed: 0.95, wobble: 2 },
+};
+
+export function bot(state, me, time, level) {
+  const skill = BOT_SKILL[level] || BOT_SKILL.medium;
   const p = state.players[me];
   const t = Number.isFinite(time) ? time : 0;
   let target = null, best = Infinity;
   for (const b of state.berries) {
     const d = dist(p.x, p.y, b.x, b.y);
-    if (b.age >= 0.8 && d < best) { target = b; best = d; }
+    if (b.age >= skill.notice && d < best) { target = b; best = d; }
   }
   if (!target) return { x: p.x, y: p.y, down: true };
 
   const aim = { x: p.x, y: p.y };
-  const ax = target.x + 5 * Math.sin(t * 1.3 + me);
-  const ay = target.y + 5 * Math.cos(t * 0.9 + me);
-  // Ask for a point only a short way ahead, so step() moves it at 65% of full speed.
-  moveToward(aim, ax, ay, SPEED * 0.65, 1 / STEP_HZ);
+  const ax = target.x + skill.wobble * Math.sin(t * 1.3 + me);
+  const ay = target.y + skill.wobble * Math.cos(t * 0.9 + me);
+  // Ask for a point only a short way ahead, so step() moves it at part of full speed.
+  moveToward(aim, ax, ay, SPEED * skill.speed, 1 / STEP_HZ);
   return { x: clamp(aim.x, 0, FW), y: clamp(aim.y, 0, FH), down: true };
 }
 

@@ -1,5 +1,5 @@
 // Joins the pieces: menu screens, the room session, and the game loop that draws on the canvas.
-import { RELAY_URL, STEP_HZ, ANIMALS, VERSION, APP_FILES } from './config.js';
+import { RELAY_URL, STEP_HZ, ANIMALS, VERSION, APP_FILES, BOT_LEVELS } from './config.js';
 import { createSession } from './net/session.js';
 import { dayKey, cleanLimit, isOver, addPlay, setMinutes, addExtra, minutesUsed, LIMIT_CHOICES, EXTRA_MINUTES } from './limit.js';
 import { createScreens } from './ui/screens.js';
@@ -18,7 +18,7 @@ const SAVE_KEY = 'pond-party-profile';
 function loadProfile() {
   try {
     const p = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
-    return { animal: ANIMALS.includes(p.animal) ? p.animal : 'frog', easy: p.easy === true };
+    return { animal: ANIMALS.includes(p.animal) ? p.animal : 'frog', easy: p.easy === true, bot: p.bot };
   } catch { return { animal: 'frog', easy: false }; }
 }
 function saveProfile() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(profile)); } catch { /* private mode: fine */ } }
@@ -94,6 +94,8 @@ function saveLimit() { limitSaved = 0; try { localStorage.setItem(LIMIT_KEY, JSO
 function newDayCheck() { if (limit.day !== dayKey(new Date())) { limit = cleanLimit(limit, dayKey(new Date())); saveLimit(); } }
 const playIsOver = () => { newDayCheck(); return isOver(limit); };
 
+const botLevel = () => (BOT_LEVELS.includes(profile.bot) ? profile.bot : 'medium');
+
 const screens = createScreens(document.getElementById('ui'), {
   onHost: startHosting,
   onJoin() { phase = 'join'; screens.showJoin({}); },
@@ -114,6 +116,8 @@ const screens = createScreens(document.getElementById('ui'), {
   onParentsClosed() { if ((phase === 'home' && playIsOver()) || (phase === 'done' && !playIsOver())) goHome(); },
   onUpdate: updateApp,
   onEasy(on) { profile.easy = on === true; saveProfile(); if (session) session.setProfile({ easy: profile.easy }); },
+  // How good the computer player is in "play alone". Saved on this device.
+  onBotLevel(level) { if (BOT_LEVELS.includes(level)) { profile.bot = level; saveProfile(); renderLobby(); } },
   onGame(id) { if (session) session.pickGame(id); },
   onMode(mode) { if (session) session.setMode(mode); },
   onBack: goBack,
@@ -139,7 +143,8 @@ function renderLobby() {
   const lobby = session.lobby;
   if (session.role === 'host' && !lobby.players[1].here) { phase = 'hosting'; screens.showHosting(session.code); return; }
   phase = 'lobby';
-  screens.showLobby(lobby, session.me, true);
+  // Playing alone, the picker also shows the computer player's level.
+  screens.showLobby(lobby, session.me, true, session.role === 'solo' ? botLevel() : null);
 }
 
 function newSession() {
@@ -351,7 +356,7 @@ function frame(now) {
       stepDebt += dt;
       while (stepDebt >= STEP) {
         stepDebt -= STEP;
-        const inputs = [localInput, session.role === 'solo' ? game.bot(state, 1, roundTime) : remoteInput];
+        const inputs = [localInput, session.role === 'solo' ? game.bot(state, 1, roundTime, botLevel()) : remoteInput];
         game.step(state, inputs, STEP);
         stepCount++;
         if (stepCount % (game.snapEvery || 2) === 0 || state.over) session.sendSnap(game.snapshot(state));

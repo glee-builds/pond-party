@@ -381,17 +381,33 @@ function pickCell(state, me, time) {
   return best;
 }
 
-export function bot(state, me, time) {
+// `level` is 'easy', 'medium' or 'hard' (anything else means medium): how long it rests after
+// picking a spot, how fast it swims, and how keen it is on the rainbow bubble.
+const BOT_SKILL = {
+  easy: { dawdle: 0.8, speed: 0.55, bubbles: 0.2, wait: 3.5 },
+  medium: { dawdle: BOT_DAWDLE, speed: 1, bubbles: 0.5, wait: 2 },
+  hard: { dawdle: 0, speed: 1, bubbles: 0.9, wait: 0.6 },
+};
+
+export function bot(state, me, time, level) {
+  const skill = BOT_SKILL[level] || BOT_SKILL.medium;
   const p = state.players[me];
+  // A slower swimmer asks for a point only a short way ahead of where it is.
+  const swim = (x, y) => {
+    if (skill.speed >= 1) return { x, y, down: true };
+    const next = { x: p.x, y: p.y };
+    moveToward(next, x, y, SPEED * skill.speed, 1 / 30);
+    return { x: next.x, y: next.y, down: true };
+  };
   if (state.phase === 'tally') return { x: p.x, y: p.y, down: true };
   // It goes for about half of the bubbles, and only after giving the other player a head start.
   const b = state.bubble;
-  if (b && b.age > 2 && noise(state.bubbleNo, me) < 0.5) return { x: b.x, y: b.y, down: true };
+  if (b && b.age > skill.wait && noise(state.bubbleNo, me) < skill.bubbles) return swim(b.x, b.y);
   let aim = state.brain[me];
   const stale = !aim || time < aim.since || time - aim.since >= BOT_KEEP || state.grid[aim.cell] === me + 1;
   if (stale) aim = state.brain[me] = { cell: pickCell(state, me, time), since: time };
-  if (time - aim.since < BOT_DAWDLE) return { x: p.x, y: p.y, down: true };
-  return { x: CELL_X[aim.cell], y: CELL_Y[aim.cell], down: true };
+  if (time - aim.since < skill.dawdle) return { x: p.x, y: p.y, down: true };
+  return swim(CELL_X[aim.cell], CELL_Y[aim.cell]);
 }
 
 // ---------- drawing ----------
