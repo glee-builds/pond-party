@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animal art preview</title>
+<style>
+  body { margin: 0; background: #3ba7d9; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+// Preview page for src/animals.js. Not part of the game.
+import { drawAnimal } from '../src/animals.js';
+import { ANIMALS } from '../src/config.js';
+
+// One column per variation, repeated for each size.
+const VARIANTS = [
+  { player: null }, { player: 0 }, { player: 1 },
+  { player: 0, round: 1 }, { player: 1, round: 1 }, { player: 0, crown: true },
+];
+const SIZES = [60, 28, 14];
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const ratio = window.devicePixelRatio || 1;
+
+const width = VARIANTS.length * 140 + 20;
+const rowHeights = SIZES.map((r) => r * 2 + 30);
+const height = rowHeights.reduce((sum, h) => sum + h * ANIMALS.length, 0) + 180;
+canvas.width = width * ratio;
+canvas.height = height * ratio;
+canvas.style.width = width + 'px';
+canvas.style.height = height + 'px';
+
+function frame(ms) {
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.fillStyle = '#3ba7d9';
+  ctx.fillRect(0, 0, width, height);
+
+  // The dancing row, at the top.
+  ANIMALS.forEach((id, i) => {
+    drawAnimal(ctx, id, 80 + i * 130, 85, 56, { player: i % 2, crown: i === 0, bob: ms / 1000 + i * 0.3 });
+  });
+
+  let top = 170;
+  SIZES.forEach((r, s) => {
+    for (const id of ANIMALS) {
+      const cy = top + rowHeights[s] / 2;
+      VARIANTS.forEach((opts, i) => {
+        const cx = 80 + i * 140;
+        // Faint circle: the animal should stay inside it.
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        drawAnimal(ctx, id, cx, cy, r, opts);
+      });
+      top += rowHeights[s];
+    }
+  });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
