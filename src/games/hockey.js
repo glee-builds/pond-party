@@ -1,8 +1,8 @@
-// Lily pad hockey: air hockey across two screens laid head to head.
+// Lily pad hockey: air hockey for two screens. Each screen shows the whole table.
 //
-// The table is 100 units wide and 300 long. Player 0 owns y 150..300 (goal at y = 300) and
-// player 1 owns y 0..150 (goal at y = 0). Each device shows only its own half, with its own
-// goal at the bottom and the center line at the top, so player 1's view is turned 180 degrees.
+// The table is 100 units wide and 220 long. Player 0 owns y 110..220 (goal at y = 220) and
+// player 1 owns y 0..110 (goal at y = 0). Each device draws its own player's goal at the bottom,
+// so player 1's view is turned 180 degrees. The players can sit anywhere.
 // Everything in the rules uses table coordinates; only toInput() and draw() care about turning.
 
 import { clamp, dist, makeRandom, moveToward, fitField, PLAYER_COLORS, PLAYER_LIGHT, POND } from './common.js';
@@ -13,8 +13,12 @@ export const id = 'hockey';
 export const snapEvery = 1;
 
 const W = 100;             // table width
-const L = 300;             // table length
+const L = 220;             // table length, short enough to fit a phone held upright
 const MID = L / 2;         // the center line
+const SERVE_GAP = MID / 2; // a served puck waits halfway between the center line and the goal
+const HOME_GAP = 30;       // a resting paddle sits this far in front of its own goal
+const TOP_STRIP = 60;      // screen pixels kept free for the app's exit button
+const EDGE = 8;            // screen pixels around the table, so the walls are not cut off
 const PUCK_R = 7;
 const PADDLE_R = 11;
 const PADDLE_SPEED = 260;  // units per second
@@ -27,7 +31,7 @@ const PAUSE_TIME = 1.2;    // celebration after a goal
 const STILL_SPEED = 6;     // slower than this counts as "nearly still"
 const STILL_TIME = 3;
 const NUDGE_SPEED = 25;
-const NUDGE_ZONE = 30;     // only a puck this close to the center line gets nudged
+const NUDGE_ZONE = MID / 4; // only a puck this close to the center line gets nudged
 const BOT_SPEED = 65;      // much slower than a finger, so the computer is beatable
 
 const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
@@ -58,8 +62,8 @@ export function create(opts) {
     players,
     puck: { x: W / 2, y: MID, vx: 0, vy: 0 },
     paddles: [
-      { x: W / 2, y: L - 30, vx: 0, vy: 0 },
-      { x: W / 2, y: 30, vx: 0, vy: 0 },
+      { x: W / 2, y: L - HOME_GAP, vx: 0, vy: 0 },
+      { x: W / 2, y: HOME_GAP, vx: 0, vy: 0 },
     ],
     scores: [0, 0],
     pause: 0,
@@ -68,7 +72,7 @@ export function create(opts) {
     still: 0,          // how long the puck has been nearly still
     over: false,
     winner: -1,
-    view: null,        // draw() keeps its smoothed puck position here
+    view: null,        // draw() keeps its smoothed positions here
   };
 }
 
@@ -198,10 +202,10 @@ function goal(state, scoredOn) {
 // Puts the puck at rest in front of the player who was scored on, in a spot their paddle is not on.
 function servePuck(state) {
   const i = state.scoredOn === 1 ? 1 : 0;
-  const y = i === 0 ? MID + 70 : MID - 70;
+  const y = MID + goalward(i) * SERVE_GAP;
   const p = state.paddles[i];
   const reach = PUCK_R + paddleRadius(state.players[i]);
-  const x = [50, 25, 75].find((spot) => dist(p.x, p.y, spot, y) > reach + 1) || 50;
+  const x = [W / 2, W / 4, (W * 3) / 4].find((spot) => dist(p.x, p.y, spot, y) > reach + 1) || W / 2;
   state.puck = { x, y, vx: 0, vy: 0 };
   state.still = 0;
 }
@@ -261,13 +265,24 @@ export function applySnapshot(state, snap) {
 
 // ---------------------------------------------------------------- input and computer player
 
+// Where the whole table sits on a w x h screen. draw() and toInput() both use this, so a finger
+// always lands exactly where the picture says it is.
+function layout(w, h) {
+  const fit = fitField(num(w, W), num(h, L) - TOP_STRIP, W, L, EDGE);
+  const scale = fit.scale > 0 ? fit.scale : 1; // a tiny or unknown screen must not break drawing
+  return { scale, ox: fit.ox, oy: fit.oy + TOP_STRIP };
+}
+
 export function toInput(px, py, w, h, me) {
-  const { scale, ox, oy } = fitField(num(w, W), num(h, MID), W, MID);
-  const s = scale > 0 ? scale : 1;
-  // Position on my screen's half: u across, v down from the center line.
-  const u = clamp(num((px - ox) / s, W / 2), 0, W);
-  const v = clamp(num((py - oy) / s, MID / 2), 0, MID);
-  return me === 1 ? { x: W - u, y: MID - v, down: true } : { x: u, y: MID + v, down: true };
+  const { scale, ox, oy } = layout(w, h);
+  const mine = me === 1 ? 1 : 0;
+  // The finger on my screen: u across the table, v down from its top end.
+  const u = clamp(num((px - ox) / scale, W / 2), 0, W);
+  const v = clamp(num((py - oy) / scale, L - SERVE_GAP), 0, L);
+  const x = mine ? W - u : u;
+  const y = mine ? L - v : v;
+  // A finger on the far half still means something: go as far as the center line.
+  return { x, y: mine ? clamp(y, 0, MID) : clamp(y, MID, L), down: true };
 }
 
 // A gentle goalie. It only ever asks for a spot a little way from where it is, which keeps it slow.
@@ -275,7 +290,7 @@ export function bot(state, me, time) {
   const i = me === 1 ? 1 : 0;
   const back = goalward(i);
   const p = state.paddles[i], puck = state.puck;
-  const home = i === 0 ? L - 30 : 30;
+  const home = i === 0 ? L - HOME_GAP : HOME_GAP;
   const mine = state.pause === 0 && (puck.y - MID) * back > -PUCK_R;
   // A slow sway so its aim is never perfect.
   const sway = Math.sin(num(time, 0) * 1.7 + i) * 7;
@@ -354,105 +369,121 @@ function drawPaddle(ctx, state, i, x, y, r, time) {
   drawAnimal(ctx, state.players[i].animal, x, y, r * 0.66, { player: i, bob: time });
 }
 
-// Five dots: filled ones are goals. A filled dot carries its player's spot or stripe.
-function drawScore(ctx, i, score, x, y, r) {
+// Five dots in a column, starting at y and going `dir` (-1 up, +1 down). Filled ones are goals.
+// A filled dot carries its player's spot or stripe.
+function drawScore(ctx, i, score, x, y, r, dir) {
   for (let k = 0; k < WIN_SCORE; k++) {
-    const cx = x + k * r * 2.5;
-    circle(ctx, cx, y, r, k < score ? PLAYER_COLORS[i] : POND.deep);
+    const cy = y + dir * k * r * 2.7;
+    circle(ctx, x, cy, r, k < score ? PLAYER_COLORS[i] : POND.water);
     ctx.lineWidth = r * 0.3;
     ctx.strokeStyle = PLAYER_LIGHT[i];
     ctx.stroke();
     if (k >= score) continue;
     if (i === 0) {
-      circle(ctx, cx, y, r * 0.35, '#ffffff');
+      circle(ctx, x, cy, r * 0.35, '#ffffff');
     } else {
       ctx.beginPath();
-      ctx.moveTo(cx - r * 0.65, y + r * 0.65);
-      ctx.lineTo(cx + r * 0.65, y - r * 0.65);
+      ctx.moveTo(x - r * 0.65, cy + r * 0.65);
+      ctx.lineTo(x + r * 0.65, cy - r * 0.65);
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
     }
   }
 }
 
-// Where to draw the puck: it keeps gliding between snapshots and eases onto the true spot.
-function smoothPuck(state, time) {
-  const puck = state.puck;
-  let view = state.view;
-  const dt = view ? clamp(num(time - view.t, 0), 0, 0.1) : 0;
-  // Snap after a jump (a serve), so the pad does not streak across the screen.
-  if (!view || state.pause > 0 || state.over || dist(view.x, view.y, puck.x, puck.y) > 25) {
-    view = { x: puck.x, y: puck.y };
-  } else {
-    const ease = 1 - Math.exp(-20 * dt);
-    view.x += puck.vx * dt;
-    view.y += puck.vy * dt;
-    view.x = clamp(view.x + (puck.x - view.x) * ease, PUCK_R, W - PUCK_R);
-    view.y = clamp(view.y + (puck.y - view.y) * ease, PUCK_R, L - PUCK_R);
+// A goal mouth: a bar in its owner's color, with that player's spots or stripes.
+// x, y is the bar's top left corner.
+function drawGoal(ctx, i, x, y, width, height) {
+  ctx.fillStyle = PLAYER_COLORS[i];
+  ctx.fillRect(x, y, width, height);
+  const gap = width / 8;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = height * 0.3;
+  for (let k = 0; k < 8; k++) {
+    const cx = x + (k + 0.5) * gap;
+    if (i === 0) {
+      circle(ctx, cx, y + height / 2, height * 0.28, '#ffffff');
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(cx - height * 0.35, y + height);
+      ctx.lineTo(cx + height * 0.35, y);
+      ctx.stroke();
+    }
   }
-  view.t = time;
-  state.view = view;
-  return view;
+}
+
+// Where to draw the puck and the other player's paddle. Snapshots arrive in jumps, so each drawn
+// position eases toward the true one.
+function smooth(state, other, time) {
+  const puck = state.puck, paddle = state.paddles[other];
+  const old = state.view;
+  const dt = old ? clamp(num(time - old.t, 0), 0, 0.1) : 0;
+  const ease = 1 - Math.exp(-20 * dt);
+  const view = { t: time, puck: { x: puck.x, y: puck.y }, paddle: { x: paddle.x, y: paddle.y } };
+  if (!old) return (state.view = view);
+  view.paddle.x = old.paddle.x + (paddle.x - old.paddle.x) * ease;
+  view.paddle.y = old.paddle.y + (paddle.y - old.paddle.y) * ease;
+  // The puck also keeps gliding at its own speed. After a jump (a serve) it snaps instead,
+  // so the pad does not streak across the screen.
+  if (state.pause === 0 && !state.over && dist(old.puck.x, old.puck.y, puck.x, puck.y) <= 25) {
+    const x = old.puck.x + puck.vx * dt, y = old.puck.y + puck.vy * dt;
+    view.puck.x = clamp(x + (puck.x - x) * ease, PUCK_R, W - PUCK_R);
+    view.puck.y = clamp(y + (puck.y - y) * ease, PUCK_R, L - PUCK_R);
+  }
+  return (state.view = view);
 }
 
 export function draw(ctx, w, h, state, me, time, localInput) {
   const mine = me === 1 ? 1 : 0;
   const other = 1 - mine;
-  const { scale: s, ox, oy } = fitField(w, h, W, MID);
+  const { scale: s, ox, oy } = layout(w, h);
   // Table position to pixels on this screen (turned around for player 1).
   const sx = (x) => ox + (mine ? W - x : x) * s;
-  const sy = (y) => oy + (mine ? MID - y : y - MID) * s;
+  const sy = (y) => oy + (mine ? L - y : y) * s;
+  const left = ox, right = ox + W * s, top = oy, middle = oy + MID * s, bottom = oy + L * s;
 
-  // Water and my half of the table.
-  ctx.fillStyle = POND.deep;
-  ctx.fillRect(0, 0, w, h);
+  // Pond water all around, and a darker table.
   ctx.fillStyle = POND.water;
-  ctx.fillRect(ox, oy, W * s, MID * s);
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = POND.deep;
+  ctx.fillRect(left, top, W * s, L * s);
 
-  // Side and end walls, leaving the goal mouth open.
-  const left = ox, right = ox + W * s, top = oy, bottom = oy + MID * s;
-  const mouthL = ox + (W / 2 - GOAL_HALF) * s, mouthR = ox + (W / 2 + GOAL_HALF) * s;
-  ctx.fillStyle = PLAYER_LIGHT[mine];
-  ctx.fillRect(mouthL, bottom - 4 * s, mouthR - mouthL, 4 * s);
+  // Center line and circle.
   ctx.strokeStyle = POND.light;
   ctx.lineWidth = 2 * s;
   ctx.beginPath();
-  ctx.moveTo(left, top);
-  ctx.lineTo(left, bottom);
-  ctx.lineTo(mouthL, bottom);
-  ctx.moveTo(mouthR, bottom);
-  ctx.lineTo(right, bottom);
-  ctx.lineTo(right, top);
+  ctx.moveTo(left, middle);
+  ctx.lineTo(right, middle);
   ctx.stroke();
-  circle(ctx, mouthL, bottom, 2 * s, PLAYER_COLORS[mine]);
-  circle(ctx, mouthR, bottom, 2 * s, PLAYER_COLORS[mine]);
-
-  // "Over there": the other animal peeking over the top edge, and ripples shaped like arrows.
-  drawAnimal(ctx, state.players[other].animal, ox + 50 * s, top + 2 * s, 7 * s, { player: other, bob: time });
-  ctx.strokeStyle = POND.light;
-  ctx.lineWidth = 1.5 * s;
   ctx.beginPath();
-  for (let k = 0; k < 3; k++) {
-    const y = top + (26 - k * 6 - (time * 4) % 6) * s;
-    ctx.moveTo(ox + 43 * s, y);
-    ctx.lineTo(ox + 50 * s, y - 4 * s);
-    ctx.lineTo(ox + 57 * s, y);
+  ctx.arc(ox + (W / 2) * s, middle, 16 * s, 0, TAU);
+  ctx.stroke();
+
+  // Walls, open at both goal mouths.
+  const mouthL = ox + (W / 2 - GOAL_HALF) * s, mouthR = ox + (W / 2 + GOAL_HALF) * s;
+  ctx.beginPath();
+  for (const end of [top, bottom]) {
+    ctx.moveTo(mouthL, end);
+    ctx.lineTo(left, end);
+    ctx.lineTo(left, middle);
+    ctx.moveTo(mouthR, end);
+    ctx.lineTo(right, end);
+    ctx.lineTo(right, middle);
   }
   ctx.stroke();
 
-  drawScore(ctx, mine, state.scores[mine], ox + 5 * s, top + 6 * s, 2.8 * s);
-  drawScore(ctx, other, state.scores[other], ox + 67 * s, top + 6 * s, 2.8 * s);
+  // My goal is at the bottom, the other player's at the top.
+  drawGoal(ctx, mine, mouthL, bottom - 5 * s, mouthR - mouthL, 5 * s);
+  drawGoal(ctx, other, mouthL, top, mouthR - mouthL, 5 * s);
 
-  // The lily pad, or a marker at the top edge showing where it is on the other half.
-  const view = smoothPuck(state, time);
-  const px = sx(view.x), py = sy(view.y);
-  if (py > top - PUCK_R * s) {
-    drawPad(ctx, px, py, PUCK_R * s, view.x * 0.04);
-  } else {
-    // The closer it is, the bigger the marker.
-    const near = 1 - clamp((top - py) / (MID * s), 0, 1);
-    drawPad(ctx, px, top + 13 * s, (2.5 + 2 * near) * s, Math.PI / 2 - 0.3);
-  }
+  // Each player's dots sit beside their own goal, on their own left.
+  drawScore(ctx, mine, state.scores[mine], left + 7 * s, bottom - 8 * s, 3.2 * s, -1);
+  drawScore(ctx, other, state.scores[other], right - 7 * s, top + 8 * s, 3.2 * s, 1);
+
+  const view = smooth(state, other, time);
+  drawPad(ctx, sx(view.puck.x), sy(view.puck.y), PUCK_R * s, view.puck.x * 0.04);
+
+  drawPaddle(ctx, state, other, sx(view.paddle.x), sy(view.paddle.y), paddleRadius(state.players[other]) * s, time);
 
   // My paddle follows my finger at once; without a finger it comes from the state.
   const r = paddleRadius(state.players[mine]);
@@ -469,7 +500,7 @@ export function draw(ctx, w, h, state, me, time, localInput) {
 function drawParty(ctx, state, ox, oy, s, time) {
   const scorer = 1 - state.scoredOn;
   if (scorer !== 0 && scorer !== 1) return;
-  const cx = ox + 50 * s, cy = oy + 75 * s;
+  const cx = ox + (W / 2) * s, cy = oy + MID * s;
   ctx.strokeStyle = PLAYER_COLORS[scorer];
   ctx.lineWidth = 2.5 * s;
   for (let k = 0; k < 3; k++) {
