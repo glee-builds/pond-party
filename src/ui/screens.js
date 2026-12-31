@@ -242,8 +242,10 @@ export function createScreens(root, handlers) {
 
   // ---- for parents ----
 
-  // The parents section: a panel behind a gear that must be held for two seconds, so a small
-  // finger does not open it by accident. It holds the update button and the "go easy" switch.
+  // The parents section: a panel behind the gear. Tapping the gear asks a times-table question
+  // on a number pad, so a young player cannot open it. (An earlier version needed a two-second
+  // hold, which did not work reliably on a phone.) It holds the update button, the daily limit
+  // and the "go easy" switch.
   // Used on the home screen and in the lobby. Returns { gear, panel, setEasy }.
   function parentsSection() {
     const knob = el('span', { class: 'knob' }, PICTURES.check());
@@ -296,23 +298,54 @@ export function createScreens(root, handlers) {
       panel.hidden = true;
       if (typeof handlers.onParentsClosed === 'function') handlers.onParentsClosed();
     };
-    const panel = el('div', { class: 'overlay', role: 'dialog', 'aria-label': 'For parents' },
-      el('div', { class: 'panel' },
+    // The question a grown-up answers first. A wrong answer brings a new question.
+    let answer = 0, typed = '';
+    const question = el('p', { class: 'gate-q' });
+    const typedBox = el('p', { class: 'gate-typed', role: 'status', 'aria-label': 'Your answer' });
+    const showTyped = () => { typedBox.textContent = typed || '\u00a0'; };
+    function ask() {
+      const a = 6 + Math.floor(Math.random() * 4), b = 6 + Math.floor(Math.random() * 4);
+      answer = a * b;
+      typed = '';
+      question.textContent = `${a} × ${b} = ?`;
+      showTyped();
+    }
+    function press(digit) {
+      typed += digit;
+      showTyped();
+      if (typed.length < String(answer).length) return;
+      if (Number(typed) === answer) { gate.hidden = true; inside.hidden = false; return; }
+      gate.classList.add('wrong');
+      setTimeout(() => { gate.classList.remove('wrong'); ask(); }, 500);
+    }
+    const pad = el('div', { class: 'gate-pad' },
+      ...['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => tap('gate-key', d, () => press(d), d)),
+      tap('gate-key', 'Erase', () => { typed = typed.slice(0, -1); showTyped(); }, '⌫'),
+      tap('gate-key', '0', () => press('0'), '0'),
+      tap('gate-key', 'Close', () => close(), '✕'));
+    const gate = el('div', { class: 'panel gate' },
+      el('h2', {}, 'For parents'), question, typedBox, pad);
+
+    const inside = el('div', { class: 'panel' },
         el('h2', {}, 'For parents'),
         update, status,
         el('p', { class: 'hint' }, 'Update both devices so they can play together.'),
         limitBox,
         easy,
-        tap('round close', 'Close', close, PICTURES.close())));
+        tap('round close', 'Close', close, PICTURES.close()));
+    const panel = el('div', { class: 'overlay', role: 'dialog', 'aria-label': 'For parents' }, gate, inside);
     panel.hidden = true;
-    const gear = holdButton('round gear', 'For parents', 2000, () => { say(`Version ${VERSION}`); showLimit(); panel.hidden = false; }, PICTURES.gear());
+    const gear = tap('round gear', 'For parents', () => {
+      say(`Version ${VERSION}`); showLimit(); ask();
+      gate.hidden = false; inside.hidden = true; panel.hidden = false;
+    }, PICTURES.gear());
     return { gear, panel, setEasy };
   }
 
   // ---- all done for today ----
 
   // Shown in place of the menus when the daily play limit is used up. Nothing here starts a
-  // game. The gear (held) opens the parents section, where a parent can add time.
+  // game. The gear opens the parents section, where a parent can add time.
   function showDone() {
     const parents = parentsSection();
     const animal = typeof handlers.getAnimal === 'function' ? handlers.getAnimal() : 'frog';
@@ -523,7 +556,7 @@ export function createScreens(root, handlers) {
   function showLobby(lobby, me, canPick) {
     lastLobby = lobby;
     lastMe = me;
-    // The gear and panel stay put between updates, so a hold or an open panel survives.
+    // The gear and panel stay put between updates, so an open panel survives.
     if (current !== 'lobby') buildLobby();
     lobbyView.update(lobby, me, canPick);
   }
