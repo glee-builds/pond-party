@@ -1,9 +1,13 @@
 // Paint the pond. Both players see the same whole pond and swim after their finger, leaving a
 // wide trail of their own color. When the time bar runs out (or no water is left), a count-up
-// shows who painted more squares.
+// shows who painted more squares. Now and then a rainbow bubble floats up: whoever swims into
+// it paints a big splash. In "together" mode both players are a team against a clumsy crab.
 
 import { EASY_FACTOR } from '../config.js';
-import { clamp, moveToward, fitField, PLAYER_COLORS, PLAYER_LIGHT, POND } from './common.js';
+import {
+  clamp, moveToward, fitField, makeRandom, PLAYER_COLORS, PLAYER_LIGHT, POND,
+  CRAB_COLOR, CRAB_LIGHT, TIE, TEAM_WON, CRAB_WON,
+} from './common.js';
 import { drawAnimal } from '../animals.js';
 
 export const id = 'paint';
@@ -32,6 +36,26 @@ const AHEAD_SECONDS = 0.8; // only the bigger bar growing
 const CHEER_AT = TOGETHER_SECONDS + AHEAD_SECONDS;
 const TALLY_SECONDS = 3.5; // what is left after CHEER_AT is the sparkle and a short hold
 const MAX_DT = 0.1; // a long pause must not let an animal jump and leave gaps in its trail
+const RED = 3; // the grid value for the crab's paint (1 and 2 are the players)
+
+// The lucky rainbow bubble. Times are seconds on the round's clock.
+const BUBBLE_R = 7;
+const SPLASH_R = 26;
+const BUBBLE_LIFE = 7;
+const BUBBLE_LAST = ROUND_SECONDS - 4; // no new bubble in the last 4 seconds
+const BUBBLE_CLEAR = 30; // it appears at least this far from both animals
+const BUBBLE_LUCK = 0.7; // chance it appears in the half where the player who is behind swims
+const EVENT_TICKS = 30; // events are remembered for about a second
+const MAX_EVENTS = 4;
+
+// The crab: slow and clumsy on purpose. These numbers were tuned with the simulation in the tests.
+const CRAB_SPEED = SPEED * 0.45;
+const CRAB_BRUSH_R = 9;
+const CRAB_ZIG = 0.8; // how far (radians) it walks off to each side of where it is heading
+const CRAB_ZIG_TICKS = 15; // steps before it switches sides
+const CRAB_MIND_TICKS = 90; // steps before it thinks of a new place to go
+const CRAB_CYCLE_TICKS = 150; // every 5 seconds...
+const CRAB_REST_TICKS = 30; // ...it stops for 1 second
 
 // Where each cell's middle is. Worked out once so no loop has to redo it.
 const CELL_X = Array.from({ length: CELLS }, (_, i) => (i % COLS + 0.5) * CELL);
@@ -48,7 +72,8 @@ export function create(opts) {
     x: FIELD_W / 2,
     y,
   });
-  return {
+  const seed = opts.seed >>> 0;
+  const state = {
     // Player 0 starts at the bottom, player 1 at the top.
     players: [player(0, FIELD_H - 20), player(1, 20)],
     grid: new Array(CELLS).fill(0), // 0 = water, 1 = player 0, 2 = player 1
@@ -59,22 +84,32 @@ export function create(opts) {
     over: false,
     winner: -1,
     brain: [null, null], // what the computer player is aiming for
+    team: opts.team === true,
+    seed,
+    bubble: null, // { x, y, age } while one is on the pond
+    bubbleNo: 0, // how many bubble times have come and gone
+    nextBubble: 6 + bubbleRandom(seed, -1)() * 4, // when the next one is due
+    events: [], // recent things to cheer about, for drawing only
   };
+  if (state.team) {
+    state.crab = { x: FIELD_W / 2, y: FIELD_H / 2, aimX: FIELD_W / 2, aimY: FIELD_H / 2, mindAt: 0 };
+  }
+  return state;
 }
 
 // ---------- rules ----------
 
-function paintAround(grid, p, color) {
+function paintAround(grid, p, color, radius = BRUSH_R) {
   // Only look at the block of cells the brush could touch.
-  const c0 = Math.max(0, Math.floor((p.x - BRUSH_R) / CELL));
-  const c1 = Math.min(COLS - 1, Math.floor((p.x + BRUSH_R) / CELL));
-  const r0 = Math.max(0, Math.floor((p.y - BRUSH_R) / CELL));
-  const r1 = Math.min(ROWS - 1, Math.floor((p.y + BRUSH_R) / CELL));
+  const c0 = Math.max(0, Math.floor((p.x - radius) / CELL));
+  const c1 = Math.min(COLS - 1, Math.floor((p.x + radius) / CELL));
+  const r0 = Math.max(0, Math.floor((p.y - radius) / CELL));
+  const r1 = Math.min(ROWS - 1, Math.floor((p.y + radius) / CELL));
   for (let r = r0; r <= r1; r++) {
     for (let c = c0; c <= c1; c++) {
       const i = r * COLS + c;
       const dx = CELL_X[i] - p.x, dy = CELL_Y[i] - p.y;
-      if (dx * dx + dy * dy <= BRUSH_R * BRUSH_R) grid[i] = color;
+      if (dx * dx + dy * dy <= radius * radius) grid[i] = color;
     }
   }
 }
@@ -83,27 +118,124 @@ export function step(state, inputs, dt) {
   if (state.over || !Number.isFinite(dt) || dt <= 0) return;
   const t = Math.min(dt, MAX_DT);
   state.tick++;
+  state.events = state.events.filter((e) => state.tick - e.step < EVENT_TICKS);
   if (state.phase === 'tally') { stepTally(state, t); return; }
 
   // The clock waits for the first touch, so nobody loses time before they are ready.
   let ticking = state.timeLeft < ROUND_SECONDS;
+  // The crab goes before the players, so a player wins where their trails cross.
+  const started = ticking || (inputs && [inputs[0], inputs[1]].some(isTouch));
+  if (state.team && started) stepCrab(state, t);
   // Take turns going first, so neither player always ends up on top where trails cross.
   for (let n = 0; n < 2; n++) {
     const i = (state.tick + n) % 2;
     const input = inputs && inputs[i];
-    if (!input || !Number.isFinite(input.x) || !Number.isFinite(input.y)) continue;
+    if (!isTouch(input)) continue;
     ticking = true;
     const p = state.players[i];
     const speed = SPEED * (p.easy ? EASY_FACTOR : 1);
     // Only a swimming animal paints, so two resting animals do not flicker over each other.
     if (moveToward(p, inPondX(input.x), inPondY(input.y), speed, t) > 0) {
       paintAround(state.grid, p, i + 1);
+      popBubble(state, i);
     }
   }
-  if (ticking) state.timeLeft -= t;
+  if (ticking) {
+    state.timeLeft -= t;
+    stepBubble(state, t);
+  }
   // The tiny margin absorbs rounding from adding up many small steps.
   if (state.timeLeft < 1e-6) state.timeLeft = 0;
-  if (state.timeLeft === 0 || count(state.grid, 0) === 0) state.phase = 'tally';
+  if (state.timeLeft === 0 || count(state.grid, 0) === 0) {
+    state.phase = 'tally';
+    state.bubble = null;
+  }
+}
+
+const isTouch = (input) => !!input && Number.isFinite(input.x) && Number.isFinite(input.y);
+
+// ---------- the rainbow bubble ----------
+
+// Each bubble gets its own random numbers from the round's seed and its number, so the state
+// stays a plain object and the same seed always gives the same bubbles.
+const bubbleRandom = (seed, n) => makeRandom((seed + Math.imul(n + 2, 0x9E3779B1)) >>> 0);
+
+function stepBubble(state, t) {
+  if (state.bubble) {
+    state.bubble.age += t;
+    if (state.bubble.age >= BUBBLE_LIFE) state.bubble = null; // it drifts away
+  }
+  const elapsed = ROUND_SECONDS - state.timeLeft;
+  if (elapsed < state.nextBubble) return;
+  const random = bubbleRandom(state.seed, state.bubbleNo);
+  state.bubbleNo++;
+  state.nextBubble += 8 + random() * 4; // longer than BUBBLE_LIFE, so there is never more than one
+  if (elapsed <= BUBBLE_LAST && !state.bubble) state.bubble = placeBubble(state, random);
+}
+
+// A spot away from both animals, leaning toward whoever has painted less.
+function placeBubble(state, random) {
+  const one = count(state.grid, 1), two = count(state.grid, 2);
+  let low = 12, high = FIELD_H - 12;
+  if (one !== two && random() < BUBBLE_LUCK) {
+    const behind = state.players[one < two ? 0 : 1];
+    if (behind.y < FIELD_H / 2) high = FIELD_H / 2;
+    else low = FIELD_H / 2;
+  }
+  let best = null, bestRoom = -1;
+  for (let k = 0; k < 12; k++) {
+    const x = 12 + random() * (FIELD_W - 24);
+    const y = low + random() * (high - low);
+    const room = Math.min(...state.players.map((p) => Math.hypot(p.x - x, p.y - y)));
+    if (room > bestRoom) { best = { x, y, age: 0 }; bestRoom = room; }
+    if (room >= BUBBLE_CLEAR) break;
+  }
+  return best;
+}
+
+// Only players call this: the crab never pops a bubble.
+function popBubble(state, who) {
+  const b = state.bubble, p = state.players[who];
+  if (!b || Math.hypot(p.x - b.x, p.y - b.y) > ANIMAL_R + BUBBLE_R) return;
+  paintAround(state.grid, b, who + 1, SPLASH_R);
+  state.events.push({ kind: 'pop', who, x: b.x, y: b.y, step: state.tick });
+  if (state.events.length > MAX_EVENTS) state.events.shift();
+  state.bubble = null;
+}
+
+// ---------- the crab ----------
+
+// A nearby cell that is not red yet, with enough chance in it that the crab wanders.
+function crabAim(state) {
+  const crab = state.crab;
+  const mood = Math.floor(state.tick / CRAB_MIND_TICKS) + (state.seed % 997);
+  let best = -1, bestScore = Infinity;
+  for (let i = 0; i < CELLS; i++) {
+    if (state.grid[i] === RED) continue;
+    const d = Math.hypot(CELL_X[i] - crab.x, CELL_Y[i] - crab.y);
+    const score = d + noise(i, mood) * 60 + (d < CRAB_BRUSH_R * 2 ? 1000 : 0);
+    if (score < bestScore) { best = i; bestScore = score; }
+  }
+  return best;
+}
+
+function stepCrab(state, t) {
+  const crab = state.crab;
+  if (state.tick % CRAB_CYCLE_TICKS >= CRAB_CYCLE_TICKS - CRAB_REST_TICKS) return; // resting
+  if (state.tick >= crab.mindAt || Math.hypot(crab.aimX - crab.x, crab.aimY - crab.y) < 6) {
+    const cell = crabAim(state);
+    if (cell >= 0) { crab.aimX = inPondX(CELL_X[cell]); crab.aimY = inPondY(CELL_Y[cell]); }
+    crab.mindAt = state.tick + CRAB_MIND_TICKS;
+  }
+  // It scuttles off to one side of its goal, then the other.
+  const side = Math.floor(state.tick / CRAB_ZIG_TICKS) % 2 === 0 ? 1 : -1;
+  const heading = Math.atan2(crab.aimY - crab.y, crab.aimX - crab.x) + side * CRAB_ZIG;
+  const x = inPondX(crab.x + Math.cos(heading) * CRAB_SPEED * t);
+  const y = inPondY(crab.y + Math.sin(heading) * CRAB_SPEED * t);
+  if (x === crab.x && y === crab.y) return;
+  crab.x = x;
+  crab.y = y;
+  paintAround(state.grid, crab, RED, CRAB_BRUSH_R);
 }
 
 function stepTally(state, t) {
@@ -112,7 +244,8 @@ function stepTally(state, t) {
   state.tallyT = TALLY_SECONDS;
   const one = count(state.grid, 1), two = count(state.grid, 2);
   state.over = true;
-  state.winner = one === two ? -1 : one > two ? 0 : 1;
+  if (state.team) state.winner = one + two >= count(state.grid, RED) ? TEAM_WON : CRAB_WON;
+  else state.winner = one === two ? TIE : one > two ? 0 : 1;
 }
 
 // How high the counting has got after `t` seconds. A player's bar shows this, or their own
@@ -143,19 +276,34 @@ export function snapshot(state) {
     tally: round2(state.tallyT),
     over: state.over,
     winner: state.winner,
+    tick: state.tick,
+    team: state.team,
+    crab: state.team ? [round1(state.crab.x), round1(state.crab.y)] : null,
+    bubble: state.bubble ? [round1(state.bubble.x), round1(state.bubble.y), round2(state.bubble.age)] : null,
+    events: state.events.map((e) => ({ kind: e.kind, who: e.who, x: round1(e.x), y: round1(e.y), step: e.step })),
   };
 }
 
 const isPoint = (a) => Array.isArray(a) && a.length === 2 && Number.isFinite(a[0]) && Number.isFinite(a[1]);
+const isStep = (n) => Number.isInteger(n) && n >= 0;
+const isBubble = (b) => b === null || (Array.isArray(b) && b.length === 3 && b.every(Number.isFinite));
+const isEvent = (e) => !!e && e.kind === 'pop' && (e.who === 0 || e.who === 1) &&
+  Number.isFinite(e.x) && Number.isFinite(e.y) && isStep(e.step);
 
 export function applySnapshot(state, snap) {
   // Check everything first: a damaged message is ignored as a whole, never half applied.
   if (!snap || typeof snap !== 'object') return;
   const { p, g, phase, left, tally, over, winner } = snap;
   if (!Array.isArray(p) || p.length !== 2 || !isPoint(p[0]) || !isPoint(p[1])) return;
-  if (typeof g !== 'string' || g.length !== CELLS || !/^[012]+$/.test(g)) return;
+  const { tick, team, crab, bubble, events } = snap;
+  if (team !== state.team) return; // the other device thinks this is a different kind of round
+  if (typeof g !== 'string' || g.length !== CELLS || !(team ? /^[0123]+$/ : /^[012]+$/).test(g)) return;
+  if (team ? !isPoint(crab) : crab !== null) return;
+  if (!isStep(tick) || !isBubble(bubble)) return;
+  if (!Array.isArray(events) || events.length > MAX_EVENTS || !events.every(isEvent)) return;
   if ((phase !== 'play' && phase !== 'tally') || !Number.isFinite(left) || !Number.isFinite(tally)) return;
-  if (typeof over !== 'boolean' || (winner !== -1 && winner !== 0 && winner !== 1)) return;
+  const winners = team ? [TIE, TEAM_WON, CRAB_WON] : [TIE, 0, 1];
+  if (typeof over !== 'boolean' || !winners.includes(winner)) return;
 
   for (let i = 0; i < 2; i++) {
     state.players[i].x = inPondX(p[i][0]);
@@ -167,6 +315,19 @@ export function applySnapshot(state, snap) {
   state.tallyT = clamp(tally, 0, TALLY_SECONDS);
   state.over = over;
   state.winner = winner;
+  state.tick = tick;
+  if (team) {
+    state.crab.x = inPondX(crab[0]);
+    state.crab.y = inPondY(crab[1]);
+  }
+  state.bubble = bubble && {
+    x: clamp(bubble[0], 0, FIELD_W),
+    y: clamp(bubble[1], 0, FIELD_H),
+    age: clamp(bubble[2], 0, BUBBLE_LIFE),
+  };
+  state.events = events.map((e) => ({
+    kind: e.kind, who: e.who, x: clamp(e.x, 0, FIELD_W), y: clamp(e.y, 0, FIELD_H), step: e.step,
+  }));
 }
 
 // ---------- screen layout and input ----------
@@ -209,10 +370,12 @@ function pickCell(state, me, time) {
   let best = 0, bestScore = Infinity;
   for (let i = 0; i < CELLS; i++) {
     if (state.grid[i] === me + 1) continue;
+    // As a teammate, painting over the other player gains nothing.
+    const ours = state.team && (state.grid[i] === 1 || state.grid[i] === 2);
     const d = Math.hypot(CELL_X[i] - p.x, CELL_Y[i] - p.y);
     // Near is good, with some wandering. Spots right underneath are skipped: swimming
     // there would hardly move it.
-    const score = d + noise(i, second + me * 100) * 30 + (d < BRUSH_R ? 1000 : 0);
+    const score = d + noise(i, second + me * 100) * 30 + (d < BRUSH_R ? 1000 : 0) + (ours ? 200 : 0);
     if (score < bestScore) { best = i; bestScore = score; }
   }
   return best;
@@ -221,6 +384,9 @@ function pickCell(state, me, time) {
 export function bot(state, me, time) {
   const p = state.players[me];
   if (state.phase === 'tally') return { x: p.x, y: p.y, down: true };
+  // It goes for about half of the bubbles, and only after giving the other player a head start.
+  const b = state.bubble;
+  if (b && b.age > 2 && noise(state.bubbleNo, me) < 0.5) return { x: b.x, y: b.y, down: true };
   let aim = state.brain[me];
   const stale = !aim || time < aim.since || time - aim.since >= BOT_KEEP || state.grid[aim.cell] === me + 1;
   if (stale) aim = state.brain[me] = { cell: pickCell(state, me, time), since: time };
@@ -264,6 +430,33 @@ function drawPaint(ctx, grid, who, time) {
   if (who === 0) ctx.fill(); else ctx.stroke();
 }
 
+// The crab's paint: red blobs with a zigzag on each.
+function drawCrabPaint(ctx, grid, time) {
+  ctx.fillStyle = CRAB_COLOR;
+  ctx.beginPath();
+  for (let i = 0; i < CELLS; i++) {
+    if (grid[i] === RED) dot(ctx, CELL_X[i], CELL_Y[i], CELL * 0.74 + Math.sin(time * 2 + i) * 0.12);
+  }
+  ctx.fill();
+
+  ctx.strokeStyle = CRAB_LIGHT;
+  ctx.lineWidth = 0.8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < CELLS; i++) {
+    if (grid[i] === RED) zigzag(ctx, CELL_X[i] - 1.8, CELL_Y[i], 1.2, 0.8);
+  }
+  ctx.stroke();
+}
+
+// Three teeth of a zigzag line, starting at (x, y), added to the current path.
+function zigzag(ctx, x, y, step, rise) {
+  ctx.moveTo(x, y + rise);
+  ctx.lineTo(x + step, y - rise);
+  ctx.lineTo(x + step * 2, y + rise);
+  ctx.lineTo(x + step * 3, y - rise);
+}
+
 // Little twinkles on water that still needs paint.
 function drawSparkles(ctx, grid, time) {
   ctx.fillStyle = '#ffffff';
@@ -288,20 +481,24 @@ function drawSparkles(ctx, grid, time) {
 }
 
 // The bar at the top: orange grows from the left, purple from the right, water is what's left.
-function drawShareBar(ctx, { barH, stripX: left, stripW: width }, state, time) {
+// In together mode both team colors grow from the left and the crab's red from the right.
+function drawShareBar(ctx, { barH, stripX: left, stripW: width }, state, time, view) {
   const head = barH * 0.4;
-  const x = left + head * 2;
-  const len = width - head * 4;
+  const team = state.team;
+  const x = left + head * (team ? 3.3 : 2); // two animals need more room at the team's end
+  const len = left + width - head * 2 - x;
   const y = barH * 0.25, h = barH * 0.5;
   const len0 = len * count(state.grid, 1) / CELLS;
   const len1 = len * count(state.grid, 2) / CELLS;
+  const lenRed = len * count(state.grid, RED) / CELLS;
+  const start1 = team ? x + len0 : x + len - len1; // where purple begins
 
   ctx.fillStyle = POND.light;
   ctx.fillRect(x, y, len, h);
   ctx.fillStyle = PLAYER_COLORS[0];
   ctx.fillRect(x, y, len0, h);
   ctx.fillStyle = PLAYER_COLORS[1];
-  ctx.fillRect(x + len - len1, y, len1, h);
+  ctx.fillRect(start1, y, len1, h);
 
   const gap = h * 0.55;
   ctx.fillStyle = PLAYER_LIGHT[0];
@@ -311,21 +508,47 @@ function drawShareBar(ctx, { barH, stripX: left, stripW: width }, state, time) {
 
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x + len - len1, y, len1, h);
+  ctx.rect(start1, y, len1, h);
   ctx.clip();
   ctx.strokeStyle = PLAYER_LIGHT[1];
   ctx.lineWidth = h * 0.18;
   ctx.beginPath();
-  for (let d = x + len - len1 - h; d < x + len + h; d += gap) {
+  for (let d = start1 - h; d < start1 + len1; d += gap) {
     ctx.moveTo(d, y + h);
     ctx.lineTo(d + h, y);
   }
   ctx.stroke();
   ctx.restore();
 
+  if (team && lenRed > 0) {
+    const from = x + len - lenRed;
+    ctx.fillStyle = CRAB_COLOR;
+    ctx.fillRect(from, y, lenRed, h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(from, y, lenRed, h);
+    ctx.clip();
+    ctx.strokeStyle = CRAB_LIGHT;
+    ctx.lineWidth = h * 0.14;
+    ctx.beginPath();
+    for (let d = from; d < x + len; d += h * 0.9) zigzag(ctx, d, y + h / 2, h * 0.3, h * 0.2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // The side that just took the lead gives a little hop.
+  const since = time - view.bounceAt;
+  const hop = (side) => (view.leader === side && since < 0.6 ? Math.abs(Math.sin(since / 0.3 * Math.PI)) * head * 0.35 : 0);
+  if (team) {
+    for (let i = 0; i < 2; i++) {
+      drawAnimal(ctx, state.players[i].animal, left + head * (0.8 + i * 1.5), barH / 2 - hop(0), head * 0.85, { player: i, bob: time });
+    }
+    drawAnimal(ctx, 'crab', left + width - head, barH / 2 - hop(1), head, { bob: time });
+    return;
+  }
   for (let i = 0; i < 2; i++) {
     const cx = i === 0 ? left + head : left + width - head;
-    drawAnimal(ctx, state.players[i].animal, cx, barH / 2, head, { player: i, bob: time, flip: i === 1 });
+    drawAnimal(ctx, state.players[i].animal, cx, barH / 2 - hop(i), head, { player: i, bob: time, flip: i === 1 });
   }
 }
 
@@ -420,7 +643,8 @@ function drawTallyBar(ctx, who, x, bottom, width, height) {
   ctx.restore();
 }
 
-// The count-up panel, over the middle of the painted pond.
+// The count-up panel, over the middle of the painted pond. Each side has one upright bar. In
+// versus a side is one player; in together mode it is the two players (stacked) or the crab.
 function drawTally(ctx, { scale, ox, oy }, state, t, time) {
   const pondW = FIELD_W * scale, pondH = FIELD_H * scale;
   const pw = Math.min(pondW * 0.86, 380), ph = Math.min(pondH * 0.72, 480);
@@ -432,7 +656,8 @@ function drawTally(ctx, { scale, ox, oy }, state, t, time) {
   ctx.lineWidth = 4;
   ctx.strokeRect(px, py, pw, ph);
 
-  const scores = [count(state.grid, 1), count(state.grid, 2)];
+  const own = [count(state.grid, 1), count(state.grid, 2)];
+  const scores = state.team ? [own[0] + own[1], count(state.grid, RED)] : own;
   const best = Math.max(scores[0], scores[1], 1);
   const now = countSoFar(scores[0], scores[1], t);
   const cheering = t >= CHEER_AT;
@@ -449,14 +674,29 @@ function drawTally(ctx, { scale, ox, oy }, state, t, time) {
   for (let i = 0; i < 2; i++) {
     const cx = px + pw * (i === 0 ? 0.28 : 0.72);
     const shown = Math.min(scores[i], now);
-    const won = cheering && scores[i] >= scores[1 - i]; // both, when it is a tie
+    // Both on a versus tie. A team that draws level with the crab has won.
+    const won = cheering && (state.team && i === 1 ? scores[1] > scores[0] : scores[i] >= scores[1 - i]);
     const hop = won ? Math.abs(Math.sin((t - CHEER_AT) * 7)) * r * 0.35 : 0;
     const height = tallest * shown / best;
+    const animalY = bottom + r * 1.8 - hop;
 
-    drawTallyBar(ctx, i, cx - barW / 2, bottom, barW, height);
     ctx.fillStyle = '#12405c';
     ctx.fillText(String(Math.round(shown)), cx, bottom - height - numberH * 0.35 - hop * 0.5);
-    drawAnimal(ctx, state.players[i].animal, cx, bottom + r * 1.8 - hop, r, { player: i, bob: time, crown: won });
+    if (!state.team) {
+      drawTallyBar(ctx, i, cx - barW / 2, bottom, barW, height);
+      drawAnimal(ctx, state.players[i].animal, cx, animalY, r, { player: i, bob: time, crown: won });
+    } else if (i === 0) {
+      // One bar in two colors: player 0 counts first, player 1 goes on top.
+      const first = tallest * Math.min(own[0], shown) / best;
+      drawTallyBar(ctx, 0, cx - barW / 2, bottom, barW, first);
+      drawTallyBar(ctx, 1, cx - barW / 2, bottom - first, barW, height - first);
+      for (let k = 0; k < 2; k++) {
+        drawAnimal(ctx, state.players[k].animal, cx + (k - 0.5) * r * 1.7, animalY, r * 0.85, { player: k, bob: time, crown: won });
+      }
+    } else {
+      drawCrabBar(ctx, cx - barW / 2, bottom, barW, height);
+      drawAnimal(ctx, 'crab', cx, animalY, r, { bob: time, crown: won });
+    }
 
     if (won) {
       // Sparkles either side of the winning bar's top.
@@ -472,30 +712,190 @@ function drawTally(ctx, { scale, ox, oy }, state, t, time) {
   }
 }
 
+function drawCrabBar(ctx, x, bottom, width, height) {
+  if (height <= 0) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, bottom - height, width, height);
+  ctx.fillStyle = CRAB_COLOR;
+  ctx.fill();
+  ctx.clip();
+  const gap = width / 3;
+  ctx.strokeStyle = CRAB_LIGHT;
+  ctx.lineWidth = gap * 0.25;
+  ctx.beginPath();
+  for (let y = bottom - gap / 2; y > bottom - height - gap; y -= gap) zigzag(ctx, x, y, width / 3, gap * 0.25);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- the bubble and the cheering (drawing only) ----------
+
+const RAINBOW = ['#ff4d6d', '#ff9f1c', '#ffe94a', '#59d65a', '#38a8ff', '#a259ff'];
+const POP_SECONDS = 0.8;
+const DROP_SECONDS = 0.45;
+const MAX_DROPS = 40;
+
+function drawBubble(ctx, { scale, ox, oy }, bubble, time) {
+  const left = BUBBLE_LIFE - bubble.age;
+  const r = BUBBLE_R * scale * (1 + Math.sin(time * 4) * 0.06);
+  const x = ox + bubble.x * scale + Math.sin(time * 1.7) * scale;
+  // In its last second it floats up and fades, to show it is leaving.
+  const leaving = clamp(1 - left, 0, 1);
+  const y = oy + bubble.y * scale + Math.sin(time * 3) * scale * 1.2 - leaving * 8 * scale;
+
+  ctx.save();
+  ctx.globalAlpha = 1 - leaving * 0.7;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.fill();
+  // Rainbow bands, one inside the other.
+  ctx.lineWidth = r * 0.11;
+  RAINBOW.forEach((color, k) => {
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y + r * 0.1, r * (0.9 - k * 0.1), Math.PI * 1.02, Math.PI * 1.98);
+    ctx.stroke();
+  });
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = r * 0.12;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.stroke();
+  // A shine and a turning sparkle.
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  dot(ctx, x - r * 0.4, y + r * 0.4, r * 0.14);
+  star(ctx, x + r * 0.75, y - r * 0.75, r * 0.45, 4, time * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// A ring of droplets in the popper's color across the splash, and a burst of rainbow sparkles.
+function drawPops(ctx, { scale, ox, oy }, view, time) {
+  view.pops = view.pops.filter((pop) => time - pop.start < POP_SECONDS);
+  for (const pop of view.pops) {
+    const age = (time - pop.start) / POP_SECONDS;
+    const out = 1 - (1 - age) * (1 - age); // fast at first, then slowing
+    const x = ox + pop.x * scale, y = oy + pop.y * scale;
+    ctx.globalAlpha = 1 - age * age;
+    ctx.fillStyle = PLAYER_COLORS[pop.who];
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = scale * 0.6;
+    ctx.beginPath();
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * TAU;
+      const d = SPLASH_R * scale * out;
+      dot(ctx, x + Math.cos(a) * d, y + Math.sin(a) * d, scale * (2.4 - age));
+    }
+    ctx.fill();
+    ctx.stroke();
+    RAINBOW.forEach((color, k) => {
+      const a = (k / RAINBOW.length) * TAU + 0.5;
+      const d = SPLASH_R * scale * out * 0.6;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      star(ctx, x + Math.cos(a) * d, y + Math.sin(a) * d, scale * 4 * (1 - age * 0.6), 4, age * 4);
+      ctx.fill();
+    });
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Little paint drops flicked out behind a swimming animal.
+function drawDrops(ctx, { scale, ox, oy }, view, time) {
+  view.drops = view.drops.filter((d) => time - d.start < DROP_SECONDS);
+  for (const d of view.drops) {
+    const age = time - d.start;
+    ctx.fillStyle = PLAYER_COLORS[d.who];
+    ctx.strokeStyle = PLAYER_LIGHT[d.who];
+    ctx.lineWidth = scale * 0.5;
+    ctx.beginPath();
+    dot(ctx, ox + (d.x + d.vx * age) * scale, oy + (d.y + d.vy * age) * scale, scale * 1.8 * (1 - age / DROP_SECONDS));
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+// Notices what changed since the last frame. It works from the state alone, so the guest sees
+// the same cheering as the host.
+function watchForCheers(view, state, time) {
+  // Newly painted squares mean that animal is splashing right now.
+  for (let i = 0; i < CELLS; i++) {
+    const color = state.grid[i];
+    if (color === view.grid[i]) continue;
+    view.grid[i] = color;
+    if (color === 1 || color === 2) view.splashUntil[color - 1] = time + 0.25;
+  }
+  for (const e of state.events) {
+    const key = e.step + ':' + e.who;
+    if (view.seen.includes(key)) continue;
+    view.seen.push(key);
+    if (view.seen.length > 8) view.seen.shift();
+    view.pops.push({ who: e.who, x: e.x, y: e.y, start: time });
+  }
+  // Who is ahead on the share bar: player against player, or team (0) against crab (1).
+  const one = count(state.grid, 1), two = count(state.grid, 2);
+  const a = state.team ? one + two : one;
+  const b = state.team ? count(state.grid, RED) : two;
+  if (a !== b) {
+    const leader = a > b ? 0 : 1;
+    if (view.leader !== null && leader !== view.leader) view.bounceAt = time;
+    view.leader = leader;
+  }
+}
+
 // Positions on screen ease toward the latest known ones, so the guest (who hears from the
 // host only now and then) still sees smooth swimming.
 function updateView(state, time) {
   if (!state.view || time < state.view.time) {
-    state.view = { time, tally: state.tallyT, at: state.players.map((p) => ({ x: p.x, y: p.y, flip: false })) };
+    const spot = (p) => ({ x: p.x, y: p.y, flip: false });
+    state.view = {
+      time, tally: state.tallyT,
+      at: state.players.map(spot),
+      crab: state.team ? spot(state.crab) : null,
+      grid: state.grid.slice(), splashUntil: [0, 0], nextDrop: [0, 0], dropNo: 0,
+      drops: [], pops: [], seen: [], leader: null, bounceAt: -9,
+    };
   }
   const view = state.view;
   const ease = 1 - Math.exp(-15 * Math.min(time - view.time, MAX_DT));
   view.time = time;
   view.tally += (state.tallyT - view.tally) * ease; // the guest's bars grow smoothly too
-  for (let i = 0; i < 2; i++) {
-    const p = state.players[i], at = view.at[i];
+  const glide = (p, at) => {
     // Turn to face the way it is going, ignoring tiny wiggles.
     if (Math.abs(p.x - at.x) > 1) at.flip = p.x < at.x;
     at.x += (p.x - at.x) * ease;
     at.y += (p.y - at.y) * ease;
+  };
+  for (let i = 0; i < 2; i++) {
+    const p = state.players[i], at = view.at[i];
+    const dx = p.x - at.x, dy = p.y - at.y;
+    glide(p, at);
+    watchSplash(view, i, at, dx, dy, time);
   }
+  if (view.crab) glide(state.crab, view.crab);
   return view;
+}
+
+// Adds a new drop behind a splashing animal, a few times a second.
+function watchSplash(view, i, at, dx, dy, time) {
+  const moved = Math.hypot(dx, dy);
+  if (time >= view.splashUntil[i] || time < view.nextDrop[i] || moved < 0.5 || view.drops.length >= MAX_DROPS) return;
+  view.nextDrop[i] = time + 0.05;
+  const n = view.dropNo++;
+  const spread = noise(n, i) * 2 - 1; // left or right of straight back
+  const vx = (-dx / moved) * 22 - (dy / moved) * spread * 26;
+  const vy = (-dy / moved) * 22 + (dx / moved) * spread * 26;
+  view.drops.push({ who: i, x: at.x, y: at.y, vx, vy, start: time });
 }
 
 export function draw(ctx, w, h, state, me, time, localInput) {
   const spot = layout(w, h);
   const { scale, ox, oy } = spot;
   const view = updateView(state, time);
+  watchForCheers(view, state, time);
 
   ctx.fillStyle = POND.water;
   ctx.fillRect(0, 0, w, h);
@@ -511,21 +911,31 @@ export function draw(ctx, w, h, state, me, time, localInput) {
   ctx.clip();
   drawPaint(ctx, state.grid, 0, time);
   drawPaint(ctx, state.grid, 1, time);
+  if (state.team) drawCrabPaint(ctx, state.grid, time);
   drawSparkles(ctx, state.grid, time);
   ctx.restore();
+
+  drawDrops(ctx, spot, view, time);
+  if (view.crab) {
+    drawAnimal(ctx, 'crab', ox + view.crab.x * scale, oy + view.crab.y * scale, ANIMAL_R * scale, { bob: time, flip: view.crab.flip });
+  }
 
   // Animals are drawn in pixels. The one belonging to this device goes on top.
   for (let n = 0; n < 2; n++) {
     const i = n === 0 ? 1 - me : me;
     const at = view.at[i];
-    drawAnimal(ctx, state.players[i].animal, ox + at.x * scale, oy + at.y * scale, ANIMAL_R * scale, {
+    // While splashing it wobbles faster and puffs up a little with joy.
+    const happy = time < view.splashUntil[i];
+    drawAnimal(ctx, state.players[i].animal, ox + at.x * scale, oy + at.y * scale, ANIMAL_R * scale * (happy ? 1.08 : 1), {
       player: i,
-      bob: time,
+      bob: happy ? time * 1.8 : time,
       flip: at.flip,
     });
   }
 
-  drawShareBar(ctx, spot, state, time);
+  if (state.bubble) drawBubble(ctx, spot, state.bubble, time);
+  drawPops(ctx, spot, view, time);
+  drawShareBar(ctx, spot, state, time, view);
   drawTimeBar(ctx, spot, state.timeLeft, time);
   if (state.phase === 'tally') drawTally(ctx, spot, state, view.tally, time);
 }

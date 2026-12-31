@@ -3,7 +3,7 @@ import { RELAY_URL, STEP_HZ, ANIMALS } from './config.js';
 import { createSession } from './net/session.js';
 import { createScreens } from './ui/screens.js';
 import { drawAnimal } from './animals.js';
-import { POND } from './games/common.js';
+import { POND, TEAM_WON, CRAB_WON } from './games/common.js';
 import * as paint from './games/paint.js';
 import * as berry from './games/berry.js';
 import * as hockey from './games/hockey.js';
@@ -60,6 +60,7 @@ const screens = createScreens(document.getElementById('ui'), {
   onAnimal(id) { profile.animal = id; saveProfile(); if (session) session.setProfile({ animal: id }); },
   onEasy(on) { profile.easy = on === true; saveProfile(); if (session) session.setProfile({ easy: profile.easy }); },
   onGame(id) { if (session) session.pickGame(id); },
+  onMode(mode) { if (session) session.setMode(mode); },
   onBack: goBack,
 });
 
@@ -93,7 +94,7 @@ function newSession() {
   s.on('pick', mine((id) => s.startGame(id, Math.floor(Math.random() * 0xffffffff))));
   s.on('start', mine((m) => {
     game = GAME_MODULES[m.game];
-    state = game.create({ players: m.players, seed: m.seed });
+    state = game.create({ players: m.players, seed: m.seed, team: m.team === true });
     roundTime = 0; stepDebt = 0; stepCount = 0; localInput = null; remoteInput = null; endSent = false; dance = null;
     phase = 'play';
     screens.showPlaying();
@@ -218,6 +219,31 @@ function drawDance(time) {
     ctx.beginPath(); ctx.arc(x + Math.sin(t * 2 + i) * 10, y, 5 + (i % 3) * 2, 0, Math.PI * 2); ctx.fill();
   }
   const hop = (r, phase) => Math.abs(Math.sin(t * 5 + phase)) * r * 0.3;
+
+  // Together mode, the crab won: the crab is in the middle with a wobbly crown, and both
+  // players' animals dance in front of it. Still a party, not a losing screen.
+  if (dance.winner === CRAB_WON) {
+    const r = base * 0.22 * (0.4 + 0.6 * grow);
+    drawRays(W / 2, H * 0.4, r * 1.8, t);
+    drawAnimal(ctx, 'crab', W / 2, H * 0.4 - hop(r, 0), r, { crown: true, bob: t * 3 });
+    const r2 = base * 0.12;
+    [0, 1].forEach((p) => {
+      drawAnimal(ctx, dance.players[p], W * (p === 0 ? 0.3 : 0.7), H * 0.78 - hop(r2, 1 + p), r2, { player: p, bob: t * 3 + p, flip: p === 1 });
+    });
+    return;
+  }
+  // Together mode, the team won: both animals big and crowned, the crab small below, clapping.
+  if (dance.winner === TEAM_WON) {
+    const r = base * 0.19 * (0.4 + 0.6 * grow);
+    [0, 1].forEach((p) => {
+      const x = W * (p === 0 ? 0.27 : 0.73), y = H * 0.42;
+      drawRays(x, y, r * 1.7, t + p);
+      drawAnimal(ctx, dance.players[p], x, y - hop(r, p * 1.3), r, { player: p, crown: true, bob: t * 3 + p, flip: p === 1 });
+    });
+    const r2 = base * 0.09;
+    drawAnimal(ctx, 'crab', W / 2, H * 0.8 - hop(r2, 2), r2, { bob: t * 3 });
+    return;
+  }
 
   if (dance.winner === 0 || dance.winner === 1) {
     const win = dance.winner, other = 1 - win;

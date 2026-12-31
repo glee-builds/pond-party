@@ -1,7 +1,11 @@
 // Berry grab: two animals swim around one pond and race to eat berries.
-// The round ends when the 20th berry is eaten; whoever ate more wins.
+// The round ends when the 20th berry is eaten; the higher score wins. An ordinary berry is worth 1,
+// and a lucky golden berry 3. In together mode both players are a team against a clumsy crab.
 // See docs/architecture.md for what each exported function must do.
-import { clamp, lerp, dist, makeRandom, moveToward, fitField, PLAYER_COLORS, PLAYER_LIGHT, POND } from './common.js';
+import {
+  clamp, lerp, dist, makeRandom, moveToward, fitField, PLAYER_COLORS, PLAYER_LIGHT, POND,
+  CRAB_COLOR, CRAB_LIGHT, TIE, TEAM_WON, CRAB_WON,
+} from './common.js';
 import { EASY_FACTOR, STEP_HZ } from '../config.js';
 import { drawAnimal } from '../animals.js';
 
@@ -18,11 +22,53 @@ const TOTAL = 20;            // berries in one round
 const ON_POND = 3;           // berries floating at once
 const PAUSE_STEPS = Math.round(STEP_HZ * 0.5); // short wait before the next berry plops in
 const KINDS = 3;             // strawberry, blueberry, raspberry
-const HUD = 76;              // pixels kept above the pond for the progress row and the exit button
+const HUD = 92;              // pixels kept above the pond for the progress row and the exit button
+const END = 38;              // pixels at each end of that row for a head and its score bar
+
+const GOLD_WORTH = 3;
+const MAX_GOLD = 3;          // golden berries in one round, at most
+const MAX_SCORE = TOTAL + MAX_GOLD * (GOLD_WORTH - 1);
+const EVENT_STEPS = STEP_HZ; // eat events are remembered for one second
+const MAX_EVENTS = 8;
+const CRAB = 2;              // the crab's digit in `eaten` and in events (players are 0 and 1)
+
+// The crab is slow and clumsy on purpose.
+const CRAB_SPEED = SPEED * 0.45;
+const CRAB_R = BASE_R + 1.5;  // a wide crab: a bit more reach makes up for being slow
+const CRAB_NOTICE = 0.3;     // seconds before it reacts to a new target
+const CRAB_PARTY = 1;        // seconds it celebrates after eating
+const CRAB_ZIG_STEPS = 12;   // steps before the sideways walk switches side
+const CRAB_ZIG = 0.7;        // radians off the straight line
+const CRAB_LOST_EVERY = 150; // every so many steps...
+const CRAB_LOST_FOR = 15;    // ...it scuttles the wrong way for this many
 
 // ---------- rules ----------
 
-const radiusFor = (count) => BASE_R + GROW_R * Math.min(count / TOTAL, 1);
+const radiusFor = (score) => BASE_R + GROW_R * Math.min(score / TOTAL, 1);
+
+// Which plopped-in berries are golden (by spawn number), picked from the seed. Never one of the
+// first three, so it is always a surprise arriving, with at least 4 ordinary ones in between.
+function goldenSpawns(seed) {
+  const random = makeRandom((seed ^ 0x601D) >>> 0);
+  const list = [];
+  let n = ON_POND + Math.floor(random() * 4);
+  while (n < TOTAL && list.length < MAX_GOLD) {
+    list.push(n);
+    n += 5 + Math.floor(random() * 4);
+  }
+  return list;
+}
+
+// Each side's score and berry count, worked out from the record of who ate what.
+function tally(state) {
+  const sides = state.crab ? [...state.players, state.crab] : state.players;
+  for (const side of sides) { side.count = 0; side.score = 0; }
+  for (let i = 0; i < state.eaten.length; i++) {
+    const side = sides[state.eaten[i]];
+    side.count++;
+    side.score += state.gold[i] === '1' ? GOLD_WORTH : 1;
+  }
+}
 
 export function create(opts) {
   const seed = (opts.seed >>> 0) || 1;
@@ -35,15 +81,26 @@ export function create(opts) {
       easy: !!opts.players[i].easy,
       x: FW / 2,
       y: i === 0 ? 135 : 25,   // player 0 starts at the bottom, player 1 at the top
-      count: 0,
+      count: 0,                // berries eaten
+      score: 0,                // golden berries count three times
     })),
+    team: !!opts.team,
+    crab: null,
     berries: [],
-    eaten: '',                 // who ate each berry, in order, e.g. '0110'
+    eaten: '',                 // who ate each berry, in order, e.g. '0110' (2 is the crab)
+    gold: '',                  // same length: '1' where that berry was golden
+    goldSpawns: goldenSpawns(seed),
+    step: 0,                   // steps run so far
+    events: [],                // recent things to cheer about, only used for drawing
     spawned: 0,
     waiting: [],               // steps left before each replacement berry arrives
     decor: makeDecor(seed),
     view: null,                // smoothed positions, only used by draw()
   };
+  if (state.team) {
+    // aim: which berry it is after; think, rest: seconds left noticing or celebrating.
+    state.crab = { x: FW / 2, y: FH / 2, count: 0, score: 0, aim: -1, think: 0, rest: 0 };
+  }
   for (let i = 0; i < ON_POND; i++) spawnBerry(state);
   return state;
 }
@@ -61,22 +118,26 @@ function spawnBerry(state) {
     // "room" is how far this spot is beyond the distances we would like to keep.
     let room = Infinity;
     for (const p of state.players) room = Math.min(room, dist(x, y, p.x, p.y) - 30);
+    if (state.crab) room = Math.min(room, dist(x, y, state.crab.x, state.crab.y) - 12);
     for (const b of state.berries) room = Math.min(room, dist(x, y, b.x, b.y) - 14);
     if (room > bestRoom) { best = { x, y }; bestRoom = room; }
     if (room >= 0) break;
   }
-  state.berries.push({ x: best.x, y: best.y, kind, age: 0 });
+  const golden = state.goldSpawns.includes(state.spawned);
+  state.berries.push({ x: best.x, y: best.y, kind, age: 0, golden, n: state.spawned });
   state.spawned++;
 }
 
 export function step(state, inputs, dt) {
   if (state.over) return;
   const t = Number.isFinite(dt) ? clamp(dt, 0, 0.1) : 0;
+  state.step++;
+  while (state.events.length && state.step - state.events[0].step >= EVENT_STEPS) state.events.shift();
 
   // Swim toward each finger. A lifted finger still counts as the last place pointed at.
   state.players.forEach((p, i) => {
     const input = inputs && inputs[i];
-    const r = radiusFor(p.count);
+    const r = radiusFor(p.score);
     if (input && Number.isFinite(input.x) && Number.isFinite(input.y)) {
       const speed = SPEED * (p.easy ? EASY_FACTOR : 1);
       moveToward(p, clamp(input.x, r, FW - r), clamp(input.y, r, FH - r), speed, t);
@@ -87,6 +148,7 @@ export function step(state, inputs, dt) {
   });
 
   for (const b of state.berries) b.age += t;
+  if (state.crab) moveCrab(state, t);
   eatBerries(state);
 
   // Count down the pauses; each one that finishes drops a new berry.
@@ -99,19 +161,75 @@ export function step(state, inputs, dt) {
   if (state.eaten.length >= TOTAL) {
     const [a, b] = state.players;
     state.over = true;
-    state.winner = a.count === b.count ? -1 : a.count > b.count ? 0 : 1;
+    if (state.crab) state.winner = a.score + b.score >= state.crab.score ? TEAM_WON : CRAB_WON;
+    else state.winner = a.score === b.score ? TIE : a.score > b.score ? 0 : 1;
   }
+}
+
+// The crab walks sideways toward one berry at a time. Everything it does comes from the state and
+// the step count, so the same round always plays out the same way.
+function moveCrab(state, t) {
+  const crab = state.crab;
+  if (crab.rest > 0) { crab.rest -= t; return; } // busy celebrating
+
+  // It sticks with its berry until that one is gone, even if a nearer one plops in.
+  let target = state.berries.find((b) => b.n === crab.aim);
+  if (!target) {
+    let best = Infinity;
+    for (const b of state.berries) {
+      const d = dist(crab.x, crab.y, b.x, b.y);
+      if (!b.golden && d < best) { target = b; best = d; }
+    }
+    if (!target) return;
+    crab.aim = target.n;
+    crab.think = CRAB_NOTICE;
+  }
+  if (crab.think > 0) { crab.think -= t; return; }
+
+  const d = dist(crab.x, crab.y, target.x, target.y);
+  let angle = Math.atan2(target.y - crab.y, target.x - crab.x);
+  // Zigzag, but walk straight at the end so it does not circle the berry.
+  if (d > 12) angle += Math.floor(state.step / CRAB_ZIG_STEPS) % 2 ? CRAB_ZIG : -CRAB_ZIG;
+  if ((state.step + state.seed % CRAB_LOST_EVERY) % CRAB_LOST_EVERY < CRAB_LOST_FOR) angle += Math.PI;
+  crab.x += Math.cos(angle) * CRAB_SPEED * t;
+  crab.y += Math.sin(angle) * CRAB_SPEED * t;
+
+  // Golden berries are not for crabs: it scuttles around them.
+  const keep = CRAB_R + BERRY_R + 1;
+  for (const b of state.berries) {
+    const gap = dist(crab.x, crab.y, b.x, b.y);
+    if (!b.golden || gap >= keep) continue;
+    const away = gap > 0 ? Math.atan2(crab.y - b.y, crab.x - b.x) : 0;
+    const around = away + 0.25; // a little sideways too, so it does not get stuck behind it
+    crab.x = b.x + Math.cos(around) * keep;
+    crab.y = b.y + Math.sin(around) * keep;
+  }
+  crab.x = clamp(crab.x, CRAB_R, FW - CRAB_R);
+  crab.y = clamp(crab.y, CRAB_R, FH - CRAB_R);
 }
 
 function eatBerries(state) {
   state.berries = state.berries.filter((berry) => {
     // How deep each animal overlaps this berry (above 0 means touching).
-    const [d0, d1] = state.players.map((p) => radiusFor(p.count) + BERRY_R - dist(p.x, p.y, berry.x, berry.y));
-    if (d0 <= 0 && d1 <= 0) return true;
-    // If both touch it, the closer one gets it; an exact draw takes turns.
-    const who = d0 > d1 ? 0 : d1 > d0 ? 1 : state.eaten.length % 2;
-    state.players[who].count++;
+    const [d0, d1] = state.players.map((p) => radiusFor(p.score) + BERRY_R - dist(p.x, p.y, berry.x, berry.y));
+    let who;
+    if (d0 > 0 || d1 > 0) {
+      // If both touch it, the closer one gets it; an exact draw takes turns.
+      who = d0 > d1 ? 0 : d1 > d0 ? 1 : state.eaten.length % 2;
+    } else {
+      // The crab only gets what neither player is touching.
+      const crab = state.crab;
+      if (!crab || berry.golden || dist(crab.x, crab.y, berry.x, berry.y) >= CRAB_R + BERRY_R) return true;
+      who = CRAB;
+      crab.rest = CRAB_PARTY;
+    }
     state.eaten += who;
+    state.gold += berry.golden ? '1' : '0';
+    state.events.push({
+      kind: 'eat', who, x: berry.x, y: berry.y, golden: berry.golden, berry: berry.kind, step: state.step,
+    });
+    if (state.events.length > MAX_EVENTS) state.events.shift();
+    tally(state);
     if (state.spawned < TOTAL) state.waiting.push(PAUSE_STEPS);
     return false;
   });
@@ -122,40 +240,74 @@ function eatBerries(state) {
 const round2 = (v) => Math.round(v * 100) / 100;
 
 export function snapshot(state) {
-  return {
+  const snap = {
+    t: state.team,
+    n: state.step,
     p: state.players.map((p) => [round2(p.x), round2(p.y)]),
     c: state.players.map((p) => p.count),
-    b: state.berries.map((b) => [round2(b.x), round2(b.y), b.kind, round2(b.age)]),
+    b: state.berries.map((b) => [round2(b.x), round2(b.y), b.kind, round2(b.age), b.golden ? 1 : 0]),
     e: state.eaten,
+    g: state.gold, // scores are worked out from e and g
+    v: state.events.map((v) => [v.who, round2(v.x), round2(v.y), v.golden ? 1 : 0, v.berry, v.step]),
     o: state.over,
     w: state.winner,
   };
+  if (state.crab) snap.k = [round2(state.crab.x), round2(state.crab.y)];
+  return snap;
 }
 
 // Is `a` an array of exactly n finite numbers?
 const numbers = (a, n) => Array.isArray(a) && a.length === n && a.every((v) => Number.isFinite(v));
+const isFlag = (v) => v === 0 || v === 1;
+const isKind = (v) => v === 0 || v === 1 || v === 2;
 
 // A snapshot is used only if every part of it makes sense; otherwise it is ignored.
-function validSnapshot(s) {
-  if (!s || typeof s !== 'object') return false;
+function validSnapshot(s, team) {
+  if (!s || typeof s !== 'object' || s.t !== team) return false;
+  if (!Number.isInteger(s.n) || s.n < 0) return false;
   if (!Array.isArray(s.p) || s.p.length !== 2 || !s.p.every((p) => numbers(p, 2))) return false;
-  if (typeof s.e !== 'string' || s.e.length > TOTAL || !/^[01]*$/.test(s.e)) return false;
-  const ones = s.e.split('1').length - 1;
-  if (!numbers(s.c, 2) || s.c[0] !== s.e.length - ones || s.c[1] !== ones) return false;
+  if (team ? !numbers(s.k, 2) : s.k !== undefined) return false;
+
+  if (typeof s.e !== 'string' || s.e.length > TOTAL || !(team ? /^[012]*$/ : /^[01]*$/).test(s.e)) return false;
+  if (typeof s.g !== 'string' || s.g.length !== s.e.length || !/^[01]*$/.test(s.g)) return false;
+  if ([...s.g].some((g, i) => g === '1' && s.e[i] === '2')) return false; // crabs never eat gold
+  const ate = (who) => s.e.split(who).length - 1;
+  if (!numbers(s.c, 2) || s.c[0] !== ate('0') || s.c[1] !== ate('1')) return false;
+
   if (!Array.isArray(s.b) || s.b.length > ON_POND) return false;
-  if (!s.b.every((b) => numbers(b, 4) && (b[2] === 0 || b[2] === 1 || b[2] === 2) && b[3] >= 0)) return false;
-  return typeof s.o === 'boolean' && (s.w === -1 || s.w === 0 || s.w === 1);
+  if (!s.b.every((b) => numbers(b, 5) && isKind(b[2]) && b[3] >= 0 && isFlag(b[4]))) return false;
+  if (s.g.split('1').length - 1 + s.b.filter((b) => b[4] === 1).length > MAX_GOLD) return false;
+
+  if (!Array.isArray(s.v) || s.v.length > MAX_EVENTS) return false;
+  if (!s.v.every((v) => numbers(v, 6)
+    && (v[0] === 0 || v[0] === 1 || (team && v[0] === CRAB))
+    && isFlag(v[3]) && !(v[0] === CRAB && v[3] === 1) && isKind(v[4])
+    && Number.isInteger(v[5]) && v[5] >= 0 && v[5] <= s.n)) return false;
+
+  const winners = team ? [TIE, TEAM_WON, CRAB_WON] : [TIE, 0, 1];
+  return typeof s.o === 'boolean' && winners.includes(s.w);
 }
 
 export function applySnapshot(state, snap) {
-  if (!validSnapshot(snap)) return;
+  if (!validSnapshot(snap, state.team)) return;
   state.players.forEach((p, i) => {
     p.x = clamp(snap.p[i][0], 0, FW);
     p.y = clamp(snap.p[i][1], 0, FH);
-    p.count = snap.c[i];
   });
-  state.berries = snap.b.map(([x, y, kind, age]) => ({ x: clamp(x, 0, FW), y: clamp(y, 0, FH), kind, age }));
+  if (state.crab) {
+    state.crab.x = clamp(snap.k[0], 0, FW);
+    state.crab.y = clamp(snap.k[1], 0, FH);
+  }
+  state.step = snap.n;
+  state.berries = snap.b.map(([x, y, kind, age, golden]) => (
+    { x: clamp(x, 0, FW), y: clamp(y, 0, FH), kind, age, golden: golden === 1 }
+  ));
   state.eaten = snap.e;
+  state.gold = snap.g;
+  tally(state);
+  state.events = snap.v.map(([who, x, y, golden, berry, step]) => (
+    { kind: 'eat', who, x: clamp(x, 0, FW), y: clamp(y, 0, FH), golden: golden === 1, berry, step }
+  ));
   state.over = snap.o;
   state.winner = snap.w;
 }
@@ -277,51 +429,213 @@ function drawBerry(ctx, kind, x, y, r) {
   }
 }
 
-// The row of 20 berries along the top: empty outlines that fill with the eater's color and pattern.
-function drawProgress(ctx, w, eaten) {
-  const gap = Math.min((w - 12) / TOTAL, 24);
-  const r = gap * 0.42;
-  const left = (w - gap * TOTAL) / 2 + gap / 2;
-  const y = HUD - 16;        // low in the strip, so a corner button stays clear of it
-  ctx.lineCap = 'round';
-  for (let i = 0; i < TOTAL; i++) {
-    const x = left + i * gap;
-    const who = eaten[i];
+// A star path with `points` tips; `inner` is how deep the notches go (0..1).
+function starPath(ctx, x, y, r, points, inner, turn = 0) {
+  ctx.beginPath();
+  for (let i = 0; i < points * 2; i++) {
+    const a = turn - Math.PI / 2 + (i * Math.PI) / points;
+    const d = i % 2 ? r * inner : r;
+    ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+  }
+  ctx.closePath();
+}
+
+function star(ctx, x, y, r, color, points = 5, inner = 0.5, turn = 0) {
+  ctx.fillStyle = color;
+  starPath(ctx, x, y, r, points, inner, turn);
+  ctx.fill();
+}
+
+// The lucky berry: bigger, star shaped, glowing, with sparkles turning around it.
+function drawGolden(ctx, x, y, r, time) {
+  ctx.globalAlpha = 0.25;
+  circle(ctx, x, y, r * 2.1 + Math.sin(time * 4) * 0.5, '#fff3a0');
+  circle(ctx, x, y, r * 1.6, '#fff3a0');
+  ctx.globalAlpha = 1;
+  star(ctx, x, y, r * 1.35, '#ffcf2e', 5, 0.62);
+  ctx.strokeStyle = '#9a6a00';
+  ctx.lineWidth = r * 0.16;
+  ctx.stroke();
+  circle(ctx, x - r * 0.25, y - r * 0.2, r * 0.22, '#fff8d0');
+  for (let i = 0; i < 3; i++) {
+    const a = time * 2.2 + (i * Math.PI * 2) / 3;
+    star(ctx, x + Math.cos(a) * r * 1.9, y + Math.sin(a) * r * 1.9, r * 0.55, '#ffffff', 4, 0.3);
+  }
+}
+
+// How long ago (seconds) an event happened. The guest hears about steps in jumps, so the time
+// since the last new step is added to keep the effects moving smoothly.
+const ageOf = (state, view, event, time) =>
+  (state.step - event.step) / STEP_HZ + clamp(time - view.stepAt, 0, 0.1);
+
+// Crumbs and a berry (or three golden stars) popping up where something was eaten.
+function drawCheers(ctx, state, view, time) {
+  for (const e of state.events) {
+    const age = ageOf(state, view, e, time);
+    if (age < 0 || age >= 0.9) continue;
+    ctx.globalAlpha = clamp((0.9 - age) * 2.5, 0, 1);
+    const color = e.golden ? '#ffd84d' : ['#ff5a70', '#5066e0', '#e04590'][e.berry];
+    const spread = 4 + 18 * Math.min(age, 0.5);
+    const crumbs = e.golden ? 12 : 8;
+    for (let i = 0; i < crumbs; i++) {
+      const a = (i / crumbs) * Math.PI * 2 + e.step;
+      circle(ctx, e.x + Math.cos(a) * spread, e.y + Math.sin(a) * spread, i % 2 ? 0.8 : 1.3, i % 3 ? color : '#ffffff');
+    }
+    const rise = 8 + age * 16;
+    if (e.golden) {
+      for (const side of [-1, 0, 1]) {
+        star(ctx, e.x + side * (5 + age * 10), e.y - rise - (side ? 0 : 4), 4, '#ffd84d');
+        ctx.strokeStyle = '#9a6a00';
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      }
+    } else {
+      circle(ctx, e.x, e.y - rise, 4.6, '#ffffff'); // a white bubble so the icon shows on water
+      drawBerry(ctx, e.berry, e.x, e.y - rise, 3);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+// The splash where a berry plopped in: two rings and some droplets.
+function drawSplash(ctx, b) {
+  if (b.age >= 0.7) return;
+  const k = b.age / 0.7;
+  ctx.globalAlpha = 1 - k;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.2;
+  for (const ring of [1, 0.55]) {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, BERRY_R + k * 14 * ring, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + b.x;
+    const d = BERRY_R + k * 11;
+    const hop = Math.sin(k * Math.PI) * 4; // up and back down
+    circle(ctx, b.x + Math.cos(a) * d, b.y + Math.sin(a) * d - hop, 1.1, '#dff4ff');
+  }
+  ctx.globalAlpha = 1;
+}
+
+// One swimmer on screen. Just after eating it squashes, stretches and grins.
+function drawSwimmer(ctx, animal, x, y, r, opts, ateAgo) {
+  const chewing = ateAgo < 0.6;
+  const squash = chewing ? Math.sin(ateAgo * 22) * 0.22 * (1 - ateAgo / 0.6) : 0;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1 + squash, 1 - squash);
+  drawAnimal(ctx, animal, 0, 0, r, opts);
+  if (chewing) {             // a big open grin
+    ctx.fillStyle = '#7a1f2b';
+    ctx.beginPath();
+    ctx.arc(0, r * 0.12, r * 0.3, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1, r * 0.07);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// One slot of the progress row. `who` is undefined while the berry is not eaten yet.
+function drawSlot(ctx, x, y, r, who, golden) {
+  const color = who === '2' ? CRAB_COLOR : PLAYER_COLORS[who];
+  const light = who === '2' ? CRAB_LIGHT : PLAYER_LIGHT[who];
+  if (golden) {              // golden berries leave a bigger star
+    starPath(ctx, x, y, r * 1.6, 5, 0.6);
+  } else {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
-    if (who !== undefined) {
-      ctx.fillStyle = PLAYER_COLORS[who];
-      ctx.fill();
-    }
-    ctx.strokeStyle = who === undefined ? '#ffffff' : PLAYER_LIGHT[who];
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+  }
+  if (who !== undefined) {
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  ctx.strokeStyle = who === undefined ? '#ffffff' : golden ? '#ffd84d' : light;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  if (!golden) {
     ctx.beginPath();         // stem, so the circle reads as a berry
     ctx.moveTo(x, y - r);
     ctx.lineTo(x + r * 0.5, y - r * 1.5);
     ctx.stroke();
-    if (who === '0') circle(ctx, x, y, r * 0.4, '#ffffff');       // player 0: a dot
-    if (who === '1') {                                            // player 1: a stripe
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = r * 0.5;
-      ctx.beginPath();
+  }
+  if (who === '0') circle(ctx, x, y, r * 0.4, '#ffffff');       // player 0: a dot
+  if (who === '1' || who === '2') {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = r * 0.4;
+    ctx.beginPath();
+    if (who === '1') {       // player 1: a stripe
       ctx.moveTo(x - r * 0.55, y + r * 0.55);
       ctx.lineTo(x + r * 0.55, y - r * 0.55);
-      ctx.stroke();
+    } else {                 // the crab: a zigzag
+      ctx.moveTo(x - r * 0.65, y + r * 0.2);
+      ctx.lineTo(x - r * 0.22, y - r * 0.3);
+      ctx.lineTo(x + r * 0.22, y + r * 0.3);
+      ctx.lineTo(x + r * 0.65, y - r * 0.2);
     }
+    ctx.stroke();
+  }
+}
+
+// A score bar that grows upward. Team bars show both players' colors, one on top of the other.
+function drawBar(ctx, x, bottom, parts) {
+  const H = 26, W = 7;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.fillRect(x - W / 2, bottom - H, W, H);
+  let top = bottom;
+  for (const [score, color] of parts) {
+    const h = (Math.min(score, MAX_SCORE) / MAX_SCORE) * H;
+    ctx.fillStyle = color;
+    ctx.fillRect(x - W / 2, top - h, W, h);
+    top -= h;
+  }
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x - W / 2, bottom - H, W, H);
+}
+
+// The row of 20 berries along the top, with each side's head and score bar at the two ends.
+function drawProgress(ctx, w, state) {
+  const gap = Math.min((w - END * 2 - 4) / TOTAL, 22);
+  const r = gap * 0.42;
+  const left = (w - gap * TOTAL) / 2 + gap / 2;
+  const y = HUD - 20;        // low in the strip, so a corner button stays clear of it
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < TOTAL; i++) drawSlot(ctx, left + i * gap, y, r, state.eaten[i], state.gold[i] === '1');
+
+  // The ends hug the row, so on a wide screen they do not drift into the corners.
+  const lx = left - gap / 2 - END / 2, rx = w - lx;
+  const [a, b] = state.players;
+  if (state.crab) {
+    drawAnimal(ctx, a.animal, lx - 5, y - 7, 9, { player: 0 });
+    drawAnimal(ctx, b.animal, lx - 5, y + 9, 9, { player: 1 });
+    drawBar(ctx, lx + 11, y + 14, [[a.score, PLAYER_COLORS[0]], [b.score, PLAYER_COLORS[1]]]);
+    drawAnimal(ctx, 'crab', rx + 5, y, 11, {});
+    drawBar(ctx, rx - 11, y + 14, [[state.crab.score, CRAB_COLOR]]);
+  } else {
+    drawAnimal(ctx, a.animal, lx - 5, y, 11, { player: 0 });
+    drawBar(ctx, lx + 11, y + 14, [[a.score, PLAYER_COLORS[0]]]);
+    drawAnimal(ctx, b.animal, rx + 5, y, 11, { player: 1 });
+    drawBar(ctx, rx - 11, y + 14, [[b.score, PLAYER_COLORS[1]]]);
   }
 }
 
 // Moves the on-screen positions smoothly toward the latest known ones.
 function updateView(state, time) {
+  const swimmers = state.crab ? [...state.players, state.crab] : state.players;
   if (!state.view) {
-    state.view = { time, players: state.players.map((p) => ({ x: p.x, y: p.y, flip: false })) };
+    state.view = { time, step: state.step, stepAt: time, swimmers: swimmers.map((p) => ({ x: p.x, y: p.y, flip: false })) };
   }
   const view = state.view;
   const k = 1 - Math.exp(-18 * clamp(time - view.time, 0, 0.1));
   view.time = time;
-  view.players.forEach((v, i) => {
-    const p = state.players[i];
+  if (view.step !== state.step) { view.step = state.step; view.stepAt = time; }
+  view.swimmers.forEach((v, i) => {
+    const p = swimmers[i];
     if (Math.abs(p.x - v.x) > 0.5) v.flip = p.x < v.x; // face the way it is swimming
     v.x = lerp(v.x, p.x, k);
     v.y = lerp(v.y, p.y, k);
@@ -331,6 +645,7 @@ function updateView(state, time) {
 
 export function draw(ctx, w, h, state, me, time, localInput) {
   const { scale, ox, oy } = layout(w, h);
+  const view = updateView(state, time);
   ctx.fillStyle = POND.deep;
   ctx.fillRect(0, 0, w, h);
 
@@ -342,34 +657,47 @@ export function draw(ctx, w, h, state, me, time, localInput) {
   drawDecor(ctx, state.decor);
 
   for (const b of state.berries) {
-    if (b.age < 0.6) {       // splash ring where the berry plopped in
-      ctx.strokeStyle = POND.light;
-      ctx.globalAlpha = 1 - b.age / 0.6;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, BERRY_R + b.age * 14, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
+    drawSplash(ctx, b);
     const pop = Math.min(1, 0.4 + b.age * 3); // grows as it surfaces
-    drawBerry(ctx, b.kind, b.x, b.y + Math.sin(time * 2 + b.x) * 0.4, BERRY_R * pop);
+    const y = b.y + Math.sin(time * 2 + b.x) * 0.4;
+    if (b.golden) drawGolden(ctx, b.x, y, BERRY_R * 1.35 * pop, time);
+    else drawBerry(ctx, b.kind, b.x, y, BERRY_R * pop);
   }
   ctx.restore();
 
-  const view = updateView(state, time);
+  // Seconds since swimmer `who` last ate.
+  const ateAgo = (who) => {
+    let ago = Infinity;
+    for (const e of state.events) if (e.who === who) ago = ageOf(state, view, e, time);
+    return ago;
+  };
+  if (state.crab) {
+    const v = view.swimmers[CRAB];
+    const ago = ateAgo(CRAB);
+    const hop = ago < CRAB_PARTY ? Math.abs(Math.sin(ago * 10)) * 4 : 0; // its little celebration
+    drawSwimmer(ctx, 'crab', ox + v.x * scale, oy + (v.y - hop) * scale, CRAB_R * scale, { bob: time, flip: v.flip }, ago);
+  }
   state.players.forEach((p, i) => {
-    const v = view.players[i];
+    const v = view.swimmers[i];
     const hop = state.over ? Math.abs(Math.sin(time * 5 + i)) * 3 : 0; // both dance at the end
-    drawAnimal(ctx, p.animal, ox + v.x * scale, oy + (v.y - hop) * scale, radiusFor(p.count) * scale, {
+    const won = state.winner === i || state.winner === TIE || state.winner === TEAM_WON;
+    drawSwimmer(ctx, p.animal, ox + v.x * scale, oy + (v.y - hop) * scale, radiusFor(p.score) * scale, {
       player: i,
-      round: Math.min(p.count / TOTAL, 1),
-      crown: state.over && (state.winner === i || state.winner === -1), // a tie crowns both
+      round: Math.min(p.score / TOTAL, 1),
+      crown: state.over && won, // a tie or a team win crowns both
       bob: time,
       flip: v.flip,
-    });
+    }, ateAgo(i));
   });
 
-  drawProgress(ctx, w, state.eaten);
+  // Cheers go on top, so the animal that just ate does not hide them.
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.scale(scale, scale);
+  drawCheers(ctx, state, view, time);
+  ctx.restore();
+
+  drawProgress(ctx, w, state);
 }
 
 // A little pile of berries on pond blue.

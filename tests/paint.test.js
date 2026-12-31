@@ -1,5 +1,6 @@
 import { test, assert, done } from './harness.js';
 import { create, step, snapshot, applySnapshot, toInput, bot, id, snapEvery } from '../src/games/paint.js';
+import { TIE, TEAM_WON, CRAB_WON } from '../src/games/common.js';
 
 const DT = 1 / 30;
 const make = (easy0 = false, easy1 = false) =>
@@ -227,6 +228,233 @@ test('bot gives valid, repeatable input and can finish a round', () => {
   const a = play();
   assert(a.over, 'finished within five minutes');
   assert.equal(snapshot(a).g, snapshot(play()).g);
+});
+
+// ---------- the rainbow bubble ----------
+
+const seeded = (seed, team = false) =>
+  create({ players: [{ animal: 'frog' }, { animal: 'duck' }], seed, team });
+const rest = (s) => [at(s.players[0].x, s.players[0].y), at(s.players[1].x, s.players[1].y)];
+const elapsed = (s) => 40 - s.timeLeft;
+const copy = (s) => JSON.parse(JSON.stringify(snapshot(s)));
+
+// Plays a round where nobody swims, noting when and where each bubble came and went.
+const watchBubbles = (seed) => {
+  const s = seeded(seed), seen = [];
+  let open = null;
+  while (s.phase === 'play') {
+    step(s, rest(s), DT);
+    if (s.bubble && !open) seen.push(open = { at: elapsed(s), x: s.bubble.x, y: s.bubble.y });
+    if (!s.bubble && open) { open.gone = elapsed(s); open = null; }
+  }
+  return seen;
+};
+
+test('bubbles follow the seed, never come in the last 4 seconds, and expire', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const seen = watchBubbles(seed);
+    assert.equal(JSON.stringify(seen), JSON.stringify(watchBubbles(seed)));
+    assert(seen.length >= 2, 'bubbles ' + seen.length);
+    assert(seen[0].at >= 6 - DT && seen[0].at <= 10 + DT, 'first at ' + seen[0].at);
+    seen.forEach((b, i) => {
+      assert(b.at <= 36 + DT, 'late bubble ' + b.at);
+      assert(b.x >= 12 && b.x <= 88 && b.y >= 12 && b.y <= 148, 'inside');
+      if (b.gone !== undefined && b.at < 32) assert.near(b.gone - b.at, 7, 0.05);
+      if (i) assert(b.at - seen[i - 1].at >= 8 - DT && b.at - seen[i - 1].at <= 12 + DT, 'gap');
+    });
+  }
+  assert(JSON.stringify(watchBubbles(1)) !== JSON.stringify(watchBubbles(2)), 'seeds differ');
+});
+
+test('a bubble leans toward the player who is behind, away from both animals', () => {
+  let near = 0;
+  for (let seed = 1; seed <= 100; seed++) {
+    const s = seeded(seed);
+    s.grid = gridOf(0, 200); // player 0 (at the bottom) is behind
+    s.timeLeft = 30 + DT;
+    step(s, rest(s), DT);
+    assert(s.bubble, 'appeared');
+    if (s.bubble.y >= 80) near++;
+    for (const p of s.players) assert(Math.hypot(p.x - s.bubble.x, p.y - s.bubble.y) >= 30, 'clear of animals');
+  }
+  assert(near > 65 && near < 98, 'near the player behind: ' + near + ' of 100');
+});
+
+test('popping paints a big splash for the popper and records an event that travels and expires', () => {
+  for (const who of [0, 1]) {
+    const host = make(), guest = make();
+    host.bubble = { x: 50, y: 80, age: 0 };
+    host.players[who].x = 50;
+    host.players[who].y = 93;
+    const inputs = [null, null];
+    inputs[who] = at(50, 92);
+    step(host, inputs, DT);
+    assert.equal(host.bubble, null);
+    // A cell 22.6 units from the bubble, out of reach of the brush, got splashed.
+    assert.equal(host.grid[11 * 20 + 9], who + 1);
+    assert(painted(host, who + 1) > 70, 'big ' + painted(host, who + 1));
+    assert.equal(host.events.length, 1);
+    assert.equal(host.events[0].kind, 'pop');
+    assert.equal(host.events[0].who, who);
+    applySnapshot(guest, copy(host));
+    assert.equal(JSON.stringify(guest.events), JSON.stringify([{ kind: 'pop', who, x: 50, y: 80, step: 1 }]));
+    run(host, [null, null], 29);
+    assert.equal(host.events.length, 1);
+    step(host, [null, null], DT);
+    assert.equal(host.events.length, 0);
+  }
+});
+
+test('a bubble on the pond travels to the guest, and junk bubbles and events are refused', () => {
+  const host = make(), guest = make();
+  host.bubble = { x: 30, y: 40, age: 1.5 };
+  applySnapshot(guest, copy(host));
+  assert.equal(JSON.stringify(guest.bubble), JSON.stringify(host.bubble));
+  const before = JSON.stringify(guest);
+  const good = copy(make());
+  const event = { kind: 'pop', who: 0, x: 1, y: 1, step: 1 };
+  for (const bad of [{ bubble: 5 }, { bubble: [1, 2] }, { bubble: [1, 'a', 0] }, { events: null },
+    { events: [null] }, { events: [{ ...event, who: 2 }] }, { events: [{ ...event, x: null }] },
+    { events: [{ ...event, step: -1 }] }, { events: new Array(50).fill(event) }, { tick: 1.5 }]) {
+    applySnapshot(guest, { ...good, ...bad });
+  }
+  assert.equal(JSON.stringify(guest), before);
+});
+
+// ---------- together mode ----------
+
+// A sensible sweeper: player 0 mows the left half in lanes, player 1 the right half.
+const sweeper = (s, i, mind) => {
+  const p = s.players[i];
+  const lanes = i === 0 ? [11, 31, 49] : [89, 69, 51];
+  const goal = () => at(lanes[mind.lane], mind.down ? 150 : 10);
+  if (Math.hypot(p.x - goal().x, p.y - goal().y) < 1) {
+    mind.down = !mind.down;
+    mind.lane = (mind.lane + 1) % 3;
+  }
+  return goal();
+};
+const teamRound = (seed, players) => {
+  const s = seeded(seed, true);
+  const minds = [{ lane: 0, down: false }, { lane: 0, down: true }];
+  for (let n = 0; n < 30 * 60 && !s.over; n++) {
+    const inputs = players === 'sweep' ? [sweeper(s, 0, minds[0]), sweeper(s, 1, minds[1])]
+      : [bot(s, 0, n * DT), bot(s, 1, n * DT)];
+    step(s, inputs, DT);
+  }
+  return s;
+};
+
+for (const players of ['sweep', 'bot']) {
+  test('two active players (' + players + ') beat the crab, which still shows', () => {
+    const shares = [];
+    for (let seed = 1; seed <= 12; seed++) {
+      const s = teamRound(seed * 7919, players);
+      assert(s.over, 'over');
+      assert.equal(s.winner, TEAM_WON);
+      assert(painted(s, 3) > 0, 'crab painted');
+      shares.push(painted(s, 3) / 640);
+    }
+    const mean = shares.reduce((a, b) => a + b) / shares.length;
+    const out = typeof console !== 'undefined' ? console.log : print;
+    out('crab share vs ' + players + ': mean ' + (mean * 100).toFixed(1) + '%, range ' +
+      (Math.min(...shares) * 100).toFixed(1) + '% to ' + (Math.max(...shares) * 100).toFixed(1) + '%');
+    assert(mean > 0.08 && mean < 0.28, 'mean share ' + mean);
+  });
+}
+
+test('versus has no crab', () => {
+  const s = make();
+  run(s, [at(10, 10), at(90, 150)], 200);
+  assert.equal(s.crab, undefined);
+  assert.equal(painted(s, 3), 0);
+});
+
+test('the crab starts in the middle, waits for the first touch, then moves and paints inside the pond', () => {
+  const s = seeded(3, true);
+  assert.equal(s.crab.x, 50);
+  assert.equal(s.crab.y, 80);
+  run(s, [null, null], 90);
+  assert.equal(painted(s, 0), 640);
+  let travelled = 0, still = 0;
+  const idle = rest(s);
+  for (let n = 0; n < 30 * 39; n++) {
+    const { x, y } = s.crab;
+    step(s, idle, DT);
+    const d = Math.hypot(s.crab.x - x, s.crab.y - y);
+    assert(d <= 70 * 0.45 * DT + 1e-9, 'slow');
+    travelled += d;
+    if (d === 0) still++;
+    assert(inside(s.crab), 'inside');
+  }
+  assert(travelled > 500, 'moved ' + travelled);
+  assert(still >= 30 * 6, 'rests ' + still);
+  assert(painted(s, 3) > 100, 'painted');
+});
+
+test('the crab never pops a bubble', () => {
+  const s = seeded(3, true);
+  for (let n = 0; n < 200; n++) {
+    s.bubble = { x: s.crab.x, y: s.crab.y, age: 0 };
+    step(s, rest(s), DT);
+    assert(s.bubble, 'still there');
+  }
+  assert.equal(s.events.length, 0);
+});
+
+test('junk inputs in team mode never make NaN', () => {
+  const s = seeded(5, true);
+  const junk = [null, undefined, 'hi', {}, { x: NaN, y: 1 }, { x: 1e308, y: -1e308 }];
+  for (let n = 0; n < 50; n++) for (const a of junk) for (const b of junk) step(s, [a, b], DT);
+  step(s, null, DT);
+  for (const dt of [NaN, -1, Infinity, 1e9]) step(s, [at(1, 1), null], dt);
+  for (const p of [...s.players, s.crab]) assert(Number.isFinite(p.x) && Number.isFinite(p.y) && inside(p), 'position');
+});
+
+test('a team that never swims loses to the crab', () => {
+  for (let seed = 1; seed <= 8; seed++) {
+    const s = seeded(seed, true);
+    const idle = rest(s);
+    for (let n = 0; n < 30 * 60 && !s.over; n++) step(s, idle, DT);
+    assert.equal(s.winner, CRAB_WON);
+  }
+});
+
+test('winner codes: team or crab together, players or tie in versus', () => {
+  const grid = (one, two, red) => new Array(640).fill(0)
+    .map((_, i) => (i < one ? 1 : i < one + two ? 2 : i < one + two + red ? 3 : 0));
+  for (const [team, one, two, red, winner] of [[true, 100, 100, 199, TEAM_WON], [true, 100, 100, 200, TEAM_WON],
+    [true, 100, 100, 201, CRAB_WON], [false, 2, 1, 0, 0], [false, 1, 2, 0, 1], [false, 2, 2, 0, TIE]]) {
+    const s = seeded(1, team);
+    s.grid = grid(one, two, red);
+    s.phase = 'tally';
+    finish(s);
+    assert.equal(s.winner, winner);
+  }
+});
+
+test('the team snapshot carries the crab, and mismatched or junk ones are refused', () => {
+  const host = seeded(9, true), guest = seeded(9, true), plain = seeded(9);
+  run(host, [at(10, 40), at(90, 120)], 45);
+  const wire = JSON.stringify(snapshot(host));
+  assert(wire.length < 2000, 'size ' + wire.length);
+  applySnapshot(guest, JSON.parse(wire));
+  assert.equal(guest.grid.join(''), host.grid.join(''));
+  assert.near(guest.crab.x, host.crab.x, 0.051);
+  assert.near(guest.crab.y, host.crab.y, 0.051);
+
+  const before = JSON.stringify([guest, plain]);
+  applySnapshot(plain, JSON.parse(wire)); // team snapshot, versus round
+  applySnapshot(guest, copy(plain)); // and the other way round
+  applySnapshot(plain, { ...copy(plain), g: '3'.repeat(640) });
+  applySnapshot(plain, { ...copy(plain), crab: [1, 1] });
+  const good = JSON.parse(wire);
+  for (const crab of [null, undefined, 'x', [1], [1, NaN], ['1', 2]]) applySnapshot(guest, { ...good, crab });
+  applySnapshot(guest, { ...good, winner: 0 });
+  applySnapshot(guest, { ...good, team: 1 });
+  assert.equal(JSON.stringify([guest, plain]), before);
+  applySnapshot(guest, { ...good, crab: [1e308, -1e308] });
+  assert(inside(guest.crab), 'clamped');
 });
 
 done();

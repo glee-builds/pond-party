@@ -16,6 +16,9 @@
 import { drawAnimal } from '../src/animals.js';
 import { ANIMALS } from '../src/config.js';
 
+// The team-mode crab is not in ANIMALS, so add it here.
+const IDS = [...ANIMALS, 'crab'];
+
 // One column per variation, repeated for each size.
 const VARIANTS = [
   { player: null }, { player: 0 }, { player: 1 },
@@ -29,7 +32,7 @@ const ratio = window.devicePixelRatio || 1;
 
 const width = VARIANTS.length * 140 + 20;
 const rowHeights = SIZES.map((r) => r * 2 + 30);
-const height = rowHeights.reduce((sum, h) => sum + h * ANIMALS.length, 0) + 180;
+const height = rowHeights.reduce((sum, h) => sum + h * IDS.length, 0) + 180;
 canvas.width = width * ratio;
 canvas.height = height * ratio;
 canvas.style.width = width + 'px';
@@ -41,13 +44,13 @@ function frame(ms) {
   ctx.fillRect(0, 0, width, height);
 
   // The dancing row, at the top.
-  ANIMALS.forEach((id, i) => {
-    drawAnimal(ctx, id, 80 + i * 130, 85, 56, { player: i % 2, crown: i === 0, bob: ms / 1000 + i * 0.3 });
+  IDS.forEach((id, i) => {
+    drawAnimal(ctx, id, 70 + i * 120, 85, 56, { player: i % 2, crown: i === 0, bob: ms / 1000 + i * 0.3 });
   });
 
   let top = 170;
   SIZES.forEach((r, s) => {
-    for (const id of ANIMALS) {
+    for (const id of IDS) {
       const cy = top + rowHeights[s] / 2;
       VARIANTS.forEach((opts, i) => {
         const cx = 80 + i * 140;
