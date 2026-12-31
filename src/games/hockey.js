@@ -1,4 +1,4 @@
-// Lily pad hockey: air hockey for two screens. Each screen shows the whole table.
+// Lily Pad Hockey: air hockey for two screens. Each screen shows the whole table.
 //
 // The table is 100 units wide and 220 long. Player 0 owns y 110..220 (goal at y = 220) and
 // player 1 owns y 0..110 (goal at y = 0). Each device draws its own player's goal at the bottom,

@@ -1,4 +1,4 @@
-// Paint the pond. Both players see the same whole pond and swim after their finger, leaving a
+// Splash Paint. Both players see the same whole pond and swim after their finger, leaving a
 // wide trail of their own color. When the time bar runs out (or no water is left), a count-up
 // shows who painted more squares. Now and then a rainbow bubble floats up: whoever swims into
 // it paints a big splash. In "together" mode both players are a team against a clumsy crab.

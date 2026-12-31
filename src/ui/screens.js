@@ -1,6 +1,6 @@
 // The menu screens. Every show* call replaces what is inside `root`.
 // The contract is in docs/architecture.md, "Screens".
-import { ANIMALS, MODES, TEAM_GAMES } from '../config.js';
+import { ANIMALS, MODES, TEAM_GAMES, VERSION } from '../config.js';
 import { CODE_ALPHABET } from '../net/codes.js';
 import { drawAnimal } from '../animals.js';
 import * as paint from '../games/paint.js';
@@ -8,9 +8,9 @@ import * as berry from '../games/berry.js';
 import * as hockey from '../games/hockey.js';
 
 const GAME_CARDS = [
-  { id: 'paint', label: 'Paint the pond', draw: paint.drawCard },
-  { id: 'berry', label: 'Berry grab', draw: berry.drawCard },
-  { id: 'hockey', label: 'Lily pad hockey', draw: hockey.drawCard },
+  { id: 'paint', label: 'Splash Paint', draw: paint.drawCard },
+  { id: 'berry', label: 'Berry Gobble', draw: berry.drawCard },
+  { id: 'hockey', label: 'Lily Pad Hockey', draw: hockey.drawCard },
 ];
 
 const ICON_URL = new URL('../../assets/icon.svg', import.meta.url).href;
@@ -240,19 +240,108 @@ export function createScreens(root, handlers) {
     return b;
   }
 
+  // ---- for parents ----
+
+  // The parents section: a panel behind a gear that must be held for two seconds, so a small
+  // finger does not open it by accident. It holds the update button and the "go easy" switch.
+  // Used on the home screen and in the lobby. Returns { gear, panel, setEasy }.
+  function parentsSection() {
+    const knob = el('span', { class: 'knob' }, PICTURES.check());
+    const easy = tap('switch', 'Go easy on this device', () => {
+      const on = easy.getAttribute('aria-checked') !== 'true';
+      easy.setAttribute('aria-checked', String(on));
+      handlers.onEasy(on);
+    }, el('span', { class: 'turtle', 'aria-hidden': 'true' }, '🐢'),
+      el('span', {}, 'Go easy on this device'),
+      el('span', { class: 'track', 'aria-hidden': 'true' }, knob));
+    easy.setAttribute('role', 'switch');
+    const setEasy = (on) => easy.setAttribute('aria-checked', String(!!on));
+    setEasy(typeof handlers.getEasy === 'function' && handlers.getEasy());
+
+    // The update button asks main.js to look for a newer version. `say` shows what happened.
+    const status = el('p', { class: 'update-status', role: 'status' }, `Version ${VERSION}`);
+    const say = (text) => { status.textContent = text; };
+    const update = tap('update', 'Update the game', async () => {
+      if (update.disabled || typeof handlers.onUpdate !== 'function') return;
+      update.disabled = true;
+      say('Looking for a newer version…');
+      try { await handlers.onUpdate(say); } finally { update.disabled = false; }
+    }, el('span', { class: 'update-pic', 'aria-hidden': 'true' }, '⟳'), el('span', {}, 'Update the game'));
+
+    // The daily play limit: a row of choices, how much has been played today, and a button
+    // to allow more time today. The numbers come from main.js each time the section opens.
+    const hasLimit = typeof handlers.getLimit === 'function';
+    const choices = el('div', { class: 'limit-choices', role: 'radiogroup', 'aria-label': 'Daily play limit in minutes' });
+    const played = el('p', { class: 'hint played' });
+    const more = tap('more-time', 'More time today', () => { handlers.onMoreTime(); showLimit(); });
+    function showLimit() {
+      if (!hasLimit) return;
+      const now = handlers.getLimit();
+      choices.replaceChildren(...now.choices.map((m) => {
+        const b = tap('limit-choice', m ? `${m} minutes a day` : 'No limit', () => { handlers.onLimit(m); showLimit(); },
+          m ? String(m) : 'Off');
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', String(m === now.minutes));
+        return b;
+      }));
+      played.textContent = `Played today: ${now.used} min${now.over ? '. All done for today.' : ''}`;
+      more.textContent = `+${now.extra} minutes today`;
+      more.hidden = !now.minutes;
+    }
+    const limitBox = el('div', { class: 'limit' },
+      el('h3', {}, 'Daily play limit (minutes)'), choices, played, more);
+    limitBox.hidden = !hasLimit;
+
+    const close = () => {
+      panel.hidden = true;
+      if (typeof handlers.onParentsClosed === 'function') handlers.onParentsClosed();
+    };
+    const panel = el('div', { class: 'overlay', role: 'dialog', 'aria-label': 'For parents' },
+      el('div', { class: 'panel' },
+        el('h2', {}, 'For parents'),
+        update, status,
+        el('p', { class: 'hint' }, 'Update both devices so they can play together.'),
+        limitBox,
+        easy,
+        tap('round close', 'Close', close, PICTURES.close())));
+    panel.hidden = true;
+    const gear = holdButton('round gear', 'For parents', 2000, () => { say(`Version ${VERSION}`); showLimit(); panel.hidden = false; }, PICTURES.gear());
+    return { gear, panel, setEasy };
+  }
+
+  // ---- all done for today ----
+
+  // Shown in place of the menus when the daily play limit is used up. Nothing here starts a
+  // game. The gear (held) opens the parents section, where a parent can add time.
+  function showDone() {
+    const parents = parentsSection();
+    const animal = typeof handlers.getAnimal === 'function' ? handlers.getAnimal() : 'frog';
+    setScreen('done', screen('done',
+      el('nav', {}, el('span', {}), parents.gear),
+      el('div', { class: 'done-pic', role: 'img', 'aria-label': 'The animals are asleep' },
+        el('span', { class: 'moon', 'aria-hidden': 'true' }, '🌙'),
+        animalPicture(ANIMALS.includes(animal) ? animal : 'frog'),
+        el('span', { class: 'zzz', 'aria-hidden': 'true' }, 'z z z')),
+      el('h1', {}, 'All done for today!'),
+      el('p', { class: 'done-note' }, 'See you tomorrow.')), parents.panel);
+    startPainting();
+  }
+
   // ---- home ----
 
   function showHome() {
     picks = [];
     const solo = el('span', { class: 'solo-pic' }, animalPicture('frog'));
+    const parents = parentsSection();
     setScreen('home', screen('home',
+      el('nav', {}, el('span', {}), parents.gear),
       el('header', {},
         el('img', { src: ICON_URL, alt: '', class: 'logo', draggable: 'false' }),
         el('h1', {}, 'Pond Party')),
       el('div', { class: 'home-main' },
         tap('pad big', 'Make a room', () => handlers.onHost(), PICTURES.makeRoom(), el('small', {}, 'Make a room')),
         tap('pad big', 'Join a room', () => handlers.onJoin(), PICTURES.joinRoom(), el('small', {}, 'Join a room'))),
-      tap('pad solo', 'Play alone', () => handlers.onSolo(), solo, el('small', {}, 'Play alone'))));
+      tap('pad solo', 'Play alone', () => handlers.onSolo(), solo, el('small', {}, 'Play alone'))), parents.panel);
     startPainting();
   }
 
@@ -343,22 +432,8 @@ export function createScreens(root, handlers) {
     const games = el('div', { class: 'games' });
     let lobby = null, me = 0, shown = '';
 
-    // the grown-up panel, behind the gear
-    const knob = el('span', { class: 'knob' }, PICTURES.check());
-    const easy = tap('switch', 'Go easy on this device', () => {
-      const on = easy.getAttribute('aria-checked') !== 'true';
-      easy.setAttribute('aria-checked', String(on));
-      handlers.onEasy(on);
-    }, el('span', { class: 'turtle', 'aria-hidden': 'true' }, '🐢'),
-      el('span', {}, 'Go easy on this device'),
-      el('span', { class: 'track', 'aria-hidden': 'true' }, knob));
-    easy.setAttribute('role', 'switch');
-    const panel = el('div', { class: 'overlay', role: 'dialog', 'aria-label': 'Grown-up settings' },
-      el('div', { class: 'panel' }, easy,
-        tap('round close', 'Close', () => { panel.hidden = true; }, PICTURES.close())));
-    panel.hidden = true;
-
-    const gear = holdButton('round gear', 'Grown-up settings', 2000, () => { panel.hidden = false; }, PICTURES.gear());
+    // the parents section, behind the gear
+    const { gear, panel, setEasy } = parentsSection();
 
     // The two mode buttons are made once; fill() only moves the ring and tick.
     const modeButtons = MODES.map((mode) => {
@@ -420,7 +495,8 @@ export function createScreens(root, handlers) {
         }
         const card = tap(`card${off ? ' off' : ''}`, off ? `${g.label}, versus only` : g.label,
           () => handlers.onGame(g.id),
-          picture('art', (ctx, w, h) => { g.draw(ctx, Math.min(w, h)); }, true), badge);
+          picture('art', (ctx, w, h) => { g.draw(ctx, Math.min(w, h)); }, true),
+          el('span', { class: 'name', 'aria-hidden': 'true' }, g.label), badge);
         card.disabled = !canPick || off;
         return card;
       });
@@ -437,7 +513,7 @@ export function createScreens(root, handlers) {
         shown = key;
         lobby = nextLobby;
         me = nextMe;
-        easy.setAttribute('aria-checked', String(!!lobby.players[me].easy));
+        setEasy(lobby.players[me].easy);
         fill(canPick);
         startPainting();
       },
@@ -487,5 +563,5 @@ export function createScreens(root, handlers) {
     startPainting();
   }
 
-  return { showHome, showHosting, showJoin, showLobby, showPlaying, showNotice };
+  return { showDone, showHome, showHosting, showJoin, showLobby, showPlaying, showNotice };
 }

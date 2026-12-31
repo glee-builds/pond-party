@@ -11,18 +11,19 @@ Shared rules for all coding projects are in `../CLAUDE.md`, and they apply here.
 - **Code:** plain HTML, CSS, and JavaScript ES modules. No framework, no build step, no dependencies.
 - **Repo:** public. Nothing in it, or in commits and pull requests, describes a family member. Write "the player".
 - **Hosting:** GitHub Pages from `main`.
-- **Data:** only the chosen animal and the "go easy" switch, in `localStorage`.
+- **Data:** only the chosen animal, the "go easy" switch, and the daily play limit with today's play time, in `localStorage`.
 - **Network:** one allowed outside connection, the room relay in `src/config.js`. No analytics, fonts, CDNs or other requests.
 - **Testing:** `tests/*.test.js` use `tests/harness.js`. Run all with `sh tools/test.sh` (uses Node if present, else macOS `jsc`).
 - **No sound.**
+- **Version:** raise `VERSION` in `src/config.js` by one in every pull request that changes the app, and keep `APP_FILES` there complete (the tests check it). The update button in the parents section depends on both.
 
 ## Design rules
 
 Kids' app rules in `../CLAUDE.md` apply. In addition:
 
-- One exception to the shared rules, by the owner's choice: Paint the pond has a timer (see `docs/decisions.md`). No other game has one.
+- One exception to the shared rules, by the owner's choice: Splash Paint has a timer (see `docs/decisions.md`). No other game has one.
 
-- No words are needed to play. Any text is a bonus for the grown-up.
+- No words are needed to play. Any text (the game names, the scores) is a bonus for the grown-up.
 - Players are told apart by pattern and shape as well as color (spots and stripes).
 - A round ends on a tally: both sides and their scores side by side, with only the winner crowned. It stays a cheerful screen, with no sad animal and no penalty.
 
