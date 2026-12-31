@@ -106,7 +106,7 @@ showNotice(kind)                // 'lost' | 'hostleft' | 'unreachable': a pictur
 
 handlers: `onHost()`, `onJoin()` (open the pad), `onCode(code)`, `onSolo()`, `onAnimal(id)`, `onGame(id)`, `onMode('versus' | 'team')`, `onEasy(boolean)`, `getEasy()` (the saved switch, for the home screen), `onUpdate(say)` (look for a newer version; `say(text)` shows a line in the parents section), `onBack()` (leave the room / go home).
 
-The "go easy" switch sits behind a small gear that must be held for two seconds.
+The "go easy" switch sits in the parents section, behind the gear.
 
 ## Together mode (team against the crab)
 
@@ -139,7 +139,7 @@ Each game exports `finalScores(state)`, returning `{ players: [a, b], crab: numb
 
 ## Parents section and updating
 
-The gear on the home screen and in the lobby must be held for two seconds. It opens the parents section: the update button, the version, and the go-easy switch. `updateApp` in `main.js` fetches `src/config.js` without the cache, reads `VERSION`, and if it is higher than the running one fetches every file in `APP_FILES` with `cache: 'reload'` and reloads the page.
+Tapping the gear on the home screen or in the lobby asks a times-table question on a number pad. A right answer opens the parents section: the update button, the version, and the go-easy switch. `updateApp` in `main.js` fetches `src/config.js` without the cache, reads `VERSION`, and if it is higher than the running one fetches every file in `APP_FILES` with `cache: 'reload'` and reloads the page.
 
 ## Daily play limit
 
