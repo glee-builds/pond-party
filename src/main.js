@@ -122,7 +122,8 @@ const screens = createScreens(document.getElementById('ui'), {
   onParentsClosed() { if ((phase === 'home' && playIsOver()) || (phase === 'done' && !playIsOver())) goHome(); },
   onUpdate: updateApp,
   // How good the computer player is in "play alone". Saved on this device.
-  onBotLevel(level) { if (BOT_LEVELS.includes(level)) { profile.bot = level; saveProfile(); renderLobby(); } },
+  getBotLevel() { return botLevel(); },
+  onBotLevel(level) { if (BOT_LEVELS.includes(level)) { profile.bot = level; saveProfile(); } },
   onGame(id) { if (session) session.pickGame(id); },
   onMode(mode) { if (session) session.setMode(mode); },
   onBack: goBack,
@@ -148,8 +149,7 @@ function renderLobby() {
   const lobby = session.lobby;
   if (session.role === 'host' && !lobby.players[1].here) { phase = 'hosting'; screens.showHosting(session.code); return; }
   phase = 'lobby';
-  // Playing alone, the picker also shows the computer player's level.
-  screens.showLobby(lobby, session.me, true, session.role === 'solo' ? botLevel() : null);
+  screens.showLobby(lobby, session.me, true);
 }
 
 function newSession() {

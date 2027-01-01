@@ -164,3 +164,7 @@ In versus rounds of Splash Paint, Berry Gobble and Lily Pad Hockey the side that
 ## The sunset warning
 
 `drawSunset()` in `main.js` draws over the game and the tally when `secondsLeft(limit)` is 120 or less: a small round picture in the top right corner where a sun sinks into the water as the time runs out. It shows no numbers and does not flash. With the limit off nothing is drawn. Each device draws its own, from its own limit.
+
+## The game picker
+
+The lobby screen has three parts: the row of characters (both players and the crab), the game cards, and the corner buttons. The player's own animal is a button that opens the animal choices in a small panel. The crab is a button that switches `mode` between `'versus'` and `'team'`. In team mode only `TEAM_GAMES` cards are drawn. The computer player's level is set in the parents section (`getBotLevel`, `onBotLevel`).
