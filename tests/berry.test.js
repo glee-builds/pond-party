@@ -70,10 +70,11 @@ test('same seed gives the same berries, another seed does not', () => {
   assert.equal(JSON.stringify(a.berries), JSON.stringify(b.berries));
 });
 
-test('an easy player is slower', () => {
+test('the old easy flag has no effect', () => {
   const s = make(7, [true, false]);
   run(s, [{ x: 10, y: 135 }, { x: 10, y: 25 }], 10);
-  assert.near(50 - s.players[0].x, (50 - s.players[1].x) * 0.7, 0.001);
+  assert.near(s.players[0].x, s.players[1].x, 1e-9);
+  assert(s.players[0].x < 50);
 });
 
 test('junk inputs never throw or make NaN', () => {
@@ -366,6 +367,80 @@ test('finalScores gives each side a number for the end screen', () => {
   assert.equal(f.crab, null);
   const t = berry.create({ players: [{ animal: 'frog', easy: false }, { animal: 'duck', easy: false }], seed: 3, team: true });
   assert.equal(berry.finalScores(t).crab, 0);
+});
+
+// ---------- quiet catch-up help ----------
+
+const withHelp = (catchUp, team = false) =>
+  berry.create({ players: [{ animal: 'frog' }, { animal: 'duck' }], seed: 7, team, catchUp });
+
+test('no catch-up help when level or ahead', () => {
+  const s = make();
+  run(s, [null, null], 60);
+  assert.equal(s.help.join(), '0,0');
+  s.players[0].score = 6;
+  run(s, [null, null], 60);
+  assert.equal(s.help[0], 0);
+});
+
+test('a side behind by the full gap eases up to faster, longer-reaching help, then loses it', () => {
+  const s = make();
+  s.players[1].score = 4;
+  run(s, [null, null], 1);
+  assert(s.help[0] > 0 && s.help[0] < 0.1, 'jumped to ' + s.help[0]);
+  run(s, [null, null], 40);
+  assert.equal(s.help[0], 1);
+  assert.equal(s.help[1], 0);
+  const x = s.players[0].x;
+  berry.step(s, [{ x: 0, y: 135 }, null], DT);
+  assert.near(x - s.players[0].x, 70 * 1.25 * DT, 1e-9);
+  // 12 units away is out of reach normally (10.5) and within it when helped (13.65).
+  Object.assign(s.berries[0], { x: s.players[0].x + 12, y: s.players[0].y });
+  const level = make();
+  Object.assign(level.berries[0], { x: level.players[0].x + 12, y: level.players[0].y });
+  berry.step(level, [null, null], DT);
+  berry.step(s, [null, null], DT);
+  assert.equal(level.eaten, '');
+  assert.equal(s.eaten, '0');
+  s.players[0].score = s.players[1].score = 4;
+  run(s, [null, null], 40);
+  assert.equal(s.help.join(), '0,0');
+});
+
+test('a side that may not be helped never is, and junk means both may', () => {
+  const s = withHelp([true, false]);
+  s.players[0].score = 8;
+  run(s, [null, null], 60);
+  assert.equal(s.help.join(), '0,0');
+  for (const junk of [undefined, null, 'no', 5, [], [false], [0, 1], [false, false, false], {}]) {
+    assert.equal(withHelp(junk).catchUp.join(), 'true,true');
+  }
+  assert.equal(withHelp([false, false]).catchUp.join(), 'false,false');
+});
+
+test('teammates and the crab get no catch-up help', () => {
+  const s = withHelp(undefined, true);
+  s.players[1].score = 9;
+  s.crab.score = 9;
+  run(s, [null, null], 60);
+  assert.equal(s.help.join(), '0,0');
+});
+
+test('the guest gets the same help as the host, and junk help is refused', () => {
+  const host = make(), guest = make();
+  host.goldSpawns = [];
+  for (const b of host.berries) b.golden = false;
+  for (let i = 0; i < 4; i++) { feed(host, 1); run(host, [null, null], 20); }
+  assert(host.help[0] > 0.9, 'help ' + host.help[0]);
+  berry.applySnapshot(guest, JSON.parse(JSON.stringify(berry.snapshot(host))));
+  assert.near(guest.help[0], host.help[0], 0.006);
+  assert.equal(guest.help[1], 0);
+  berry.draw(fakeCanvas(), 390, 700, guest, 0, 2, null);
+  const before = JSON.stringify(guest), good = berry.snapshot(host);
+  for (const h of [undefined, null, 'x', [1], [NaN, 0], ['1', 0]]) berry.applySnapshot(guest, { ...good, h });
+  assert.equal(JSON.stringify(guest), before);
+  berry.applySnapshot(guest, { ...good, h: [99, -99] });
+  assert.equal(guest.help.join(), '1,0');
 });
 
 done();

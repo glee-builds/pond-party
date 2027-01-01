@@ -11,7 +11,7 @@ Shared rules for all coding projects are in `../CLAUDE.md`, and they apply here.
 - **Code:** plain HTML, CSS, and JavaScript ES modules. No framework, no build step, no dependencies.
 - **Repo:** public. Nothing in it, or in commits and pull requests, describes a family member. Write "the player".
 - **Hosting:** GitHub Pages from `main`.
-- **Data:** only the chosen animal, the computer player's level, the "go easy" switch, and the daily play limit with today's play time, in `localStorage`.
+- **Data:** only the chosen animal, the computer player's level, and the daily play limit with today's play time, in `localStorage`.
 - **Network:** one allowed outside connection, the room relay in `src/config.js`. No analytics, fonts, CDNs or other requests.
 - **Testing:** `tests/*.test.js` use `tests/harness.js`. Run all with `sh tools/test.sh` (uses Node if present, else macOS `jsc`).
 - **No sound.**
@@ -22,6 +22,7 @@ Shared rules for all coding projects are in `../CLAUDE.md`, and they apply here.
 Kids' app rules in `../CLAUDE.md` apply. In addition:
 
 - One exception to the shared rules, by the owner's choice: Splash Paint has a timer (see `docs/decisions.md`). No other game has one.
+- The daily limit gives a gentle warning and no countdown: a small sun sinks in the top right corner of the game during the last two minutes. Games keep that corner (and the top left, for the exit button) clear.
 
 - No words are needed to play. Any text (the game names, the scores) is a bonus for the grown-up.
 - Players are told apart by pattern and shape as well as color (spots and stripes).

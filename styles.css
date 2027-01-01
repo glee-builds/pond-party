@@ -420,13 +420,13 @@ h1 {
   flex: none;
   display: flex;
   justify-content: center;
-  gap: 2.5cqw;
+  gap: 2cqw;
   width: 100%;
   padding-bottom: 8px;
 }
 .card {
   position: relative;
-  width: min(30cqw, 23cqh, 240px);
+  width: min(22.5cqw, 23cqh, 240px);   /* four games fit in one row */
   aspect-ratio: 1;
   padding: 6px;
   border-radius: 18px;
@@ -443,7 +443,7 @@ h1 {
   background: rgb(255 255 255 / 0.94);
   color: #12384a;
   font-weight: 800;
-  font-size: clamp(11px, 3.7cqw, 22px);
+  font-size: clamp(10px, 2.9cqw, 22px);
   line-height: 1.1;
   text-align: center;
   pointer-events: none;
@@ -496,7 +496,7 @@ h1 {
 @container (orientation: landscape) and (max-height: 620px) {
   .mode { width: min(17cqw, 150px); height: clamp(56px, 18cqh, 80px); }
   .animals { --a: clamp(48px, min(11cqw, 17cqh), 90px); grid-template-columns: repeat(6, var(--a)); }
-  .card { width: min(24cqw, 30cqh); }
+  .card { width: min(19cqw, 30cqh); }
   .friend-wait { width: min(24cqw, 30cqh); }
 }
 /* a short sideways phone: the mode switch sits beside the game cards to save height */
@@ -519,7 +519,7 @@ h1 {
 }
 @container (min-width: 700px) and (min-height: 620px) {
   .animals { --a: min(13cqw, 13cqh, 120px); grid-template-columns: repeat(6, var(--a)); gap: 16px; }
-  .card { width: min(28cqw, 28cqh, 260px); }
+  .card { width: min(22cqw, 28cqh, 260px); }
 }
 
 /* ---------- hold-to-press buttons ---------- */

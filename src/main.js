@@ -1,20 +1,21 @@
 // Joins the pieces: menu screens, the room session, and the game loop that draws on the canvas.
 import { RELAY_URL, STEP_HZ, ANIMALS, VERSION, APP_FILES, BOT_LEVELS } from './config.js';
 import { createSession } from './net/session.js';
-import { dayKey, cleanLimit, isOver, addPlay, setMinutes, addExtra, minutesUsed, LIMIT_CHOICES, EXTRA_MINUTES } from './limit.js';
+import { dayKey, cleanLimit, isOver, secondsLeft, addPlay, setMinutes, addExtra, minutesUsed, LIMIT_CHOICES, EXTRA_MINUTES } from './limit.js';
 import { createScreens } from './ui/screens.js';
 import { drawAnimal } from './animals.js';
 import { POND, TEAM_WON, CRAB_WON } from './games/common.js';
 import * as paint from './games/paint.js';
 import * as berry from './games/berry.js';
 import * as hockey from './games/hockey.js';
+import * as match from './games/match.js';
 
-const GAME_MODULES = { paint, berry, hockey };
+const GAME_MODULES = { paint, berry, hockey, match };
 const STEP = 1 / STEP_HZ;
 const DANCE_SECONDS = 8;   // how long the end-of-round dance lasts before the picker returns
 const SAVE_KEY = 'pond-party-profile';
 
-// ---- saved choices (animal and "go easy"), kept on this device only ----
+// ---- saved choices (animal and computer player level), kept on this device only ----
 function loadProfile() {
   try {
     const p = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
@@ -48,6 +49,8 @@ let roundTime = 0;         // seconds since the round began
 let stepDebt = 0;          // host: time waiting to be stepped
 let stepCount = 0;
 let localInput = null;     // my finger, in the game's units
+let taps = 0;              // how many times I have touched down this round
+let tapAt = null;          // where the latest touch landed
 let remoteInput = null;    // host: the guest's finger
 let lastSent = 0;          // guest: when I last sent my input
 let endSent = false;
@@ -102,7 +105,6 @@ const screens = createScreens(document.getElementById('ui'), {
   onCode: joinRoom,
   onSolo() { newSession(); session.solo(); },
   onAnimal(id) { profile.animal = id; saveProfile(); if (session) session.setProfile({ animal: id }); },
-  getEasy() { return profile.easy === true; },
   getAnimal() { return profile.animal; },
   // What the parents section shows about the daily limit.
   getLimit() {
@@ -115,7 +117,6 @@ const screens = createScreens(document.getElementById('ui'), {
   // underneath is not swapped away while a parent is still using it.
   onParentsClosed() { if ((phase === 'home' && playIsOver()) || (phase === 'done' && !playIsOver())) goHome(); },
   onUpdate: updateApp,
-  onEasy(on) { profile.easy = on === true; saveProfile(); if (session) session.setProfile({ easy: profile.easy }); },
   // How good the computer player is in "play alone". Saved on this device.
   onBotLevel(level) { if (BOT_LEVELS.includes(level)) { profile.bot = level; saveProfile(); renderLobby(); } },
   onGame(id) { if (session) session.pickGame(id); },
@@ -156,8 +157,10 @@ function newSession() {
   s.on('pick', mine((id) => s.startGame(id, Math.floor(Math.random() * 0xffffffff))));
   s.on('start', mine((m) => {
     game = GAME_MODULES[m.game];
-    state = game.create({ players: m.players, seed: m.seed, team: m.team === true });
-    roundTime = 0; stepDebt = 0; stepCount = 0; localInput = null; remoteInput = null; endSent = false; dance = null;
+    // Quiet catch-up help is for people. Playing alone, the computer player never gets it.
+    const catchUp = [true, session.role !== 'solo'];
+    state = game.create({ players: m.players, seed: m.seed, team: m.team === true, catchUp });
+    roundTime = 0; stepDebt = 0; stepCount = 0; taps = 0; tapAt = null; localInput = null; remoteInput = null; endSent = false; dance = null;
     phase = 'play';
     screens.showPlaying();
     keepAwake();
@@ -220,7 +223,11 @@ function pointer(e) {
   if (phase !== 'play' || !game || !session) return;
   e.preventDefault();
   const r = canvas.getBoundingClientRect();
-  localInput = game.toInput(e.clientX - r.left, e.clientY - r.top, W, H, session.me);
+  const at = game.toInput(e.clientX - r.left, e.clientY - r.top, W, H, session.me);
+  // A fresh touch is also a "tap": it gets the next number and remembers where it landed.
+  // Games that need single taps (memory match) read tap, tx and ty; the others ignore them.
+  if (e.type === 'pointerdown') { taps += 1; tapAt = at; }
+  localInput = { ...at, tap: taps, tx: tapAt ? tapAt.x : at.x, ty: tapAt ? tapAt.y : at.y };
 }
 canvas.addEventListener('pointerdown', pointer);
 canvas.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' || e.buttons) pointer(e); });
@@ -367,13 +374,14 @@ function frame(now) {
       lastSent = now;
       session.sendInput(localInput);
     }
-    if (phase === 'play') game.draw(ctx, W, H, state, session.me, roundTime, localInput);
+    if (phase === 'play') { game.draw(ctx, W, H, state, session.me, roundTime, localInput); drawSunset(); }
     // Count this play time toward the daily limit, saving every few seconds.
     if (phase === 'play') { addPlay(limit, dt); limitSaved += dt; if (limitSaved > 5) saveLimit(); }
   }
   if (phase === 'dance' && dance) {
     dance.t += dt;
     drawDance(time);
+    drawSunset();
     if (dance.t > DANCE_SECONDS && session && session.role !== 'guest') session.toLobby();
   } else if (phase !== 'play') {
     drawWater(time);
@@ -381,6 +389,46 @@ function frame(now) {
     if (phase === 'done' && Math.floor(time) % 20 === 0 && Math.floor(time - dt) !== Math.floor(time) && !playIsOver()) goHome();
   }
   requestAnimationFrame(frame);
+}
+
+// ---- the sunset: a gentle warning that today's play time is nearly used up ----
+// In the last two minutes a small sun sinks into the water in the top right corner, so the
+// "all done for today" screen is expected and not a surprise. Nothing flashes and nothing counts
+// down in numbers. With the limit off, secondsLeft is endless and nothing is drawn.
+const SUNSET_SECONDS = 120;
+function drawSunset() {
+  const left = secondsLeft(limit);
+  if (!(left <= SUNSET_SECONDS)) return;
+  const sunk = Math.min(1, Math.max(0, 1 - left / SUNSET_SECONDS)); // 0 = high in the sky, 1 = set
+  const r = 22, cx = W - r - 10, cy = r + 10;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
+  ctx.fillStyle = 'rgba(18, 56, 74, 0.25)'; ctx.fill();          // a soft edge so it reads on any background
+  ctx.beginPath(); ctx.arc(cx, cy, r - 2, 0, Math.PI * 2); ctx.clip();
+  // The sky goes from light blue to a warm evening orange as the sun goes down.
+  const mix = (a, b) => Math.round(a + (b - a) * sunk);
+  ctx.fillStyle = `rgb(${mix(190, 255)}, ${mix(230, 190)}, ${mix(255, 140)})`;
+  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  // The sun, with short rays so it is a sun by shape and not only by color.
+  const sy = cy - r * 0.45 + sunk * r * 0.95;
+  ctx.strokeStyle = '#f2a900'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 9, sy + Math.sin(a) * 9);
+    ctx.lineTo(cx + Math.cos(a) * 12, sy + Math.sin(a) * 12); ctx.stroke();
+  }
+  ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(cx, sy, 7, 0, Math.PI * 2); ctx.fill();
+  // The water the sun sinks into, with one wavy line.
+  const wy = cy + r * 0.35;
+  ctx.fillStyle = '#2b8fc4'; ctx.fillRect(cx - r, wy, r * 2, r);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)'; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let x = -r; x <= r; x += 2) {
+    const y = wy + 5 + Math.sin(x * 0.45) * 1.5;
+    if (x === -r) ctx.moveTo(cx + x, y); else ctx.lineTo(cx + x, y);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 goHome();

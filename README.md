@@ -5,12 +5,17 @@ Three little games for two players on two devices. One device makes a room and s
 - **Splash Paint.** Swim around and color the water.
 - **Berry Gobble.** Eat the berries as they plop in.
 - **Lily Pad Hockey.** Slide the lily pad into the other goal. Each screen shows the whole table, so the players can sit anywhere.
+- **Memory Match.** Take turns flipping two lily pads to find the matching pictures. A calm game with no clock.
 
 Each game has an occasional lucky surprise: a golden berry worth three, a rainbow bubble that paints a big splash, or a giant lily pad.
 
 A switch in the lobby chooses between playing against each other and playing together against a clumsy computer crab (painting and berries).
 
 Playing alone, pick how good the computer player is: one, two or three stars.
+
+When two people play against each other, whoever is behind gets a little quiet help, so rounds stay close.
+
+In the last two minutes of the day's play time a small sun sinks in the corner of the screen.
 
 No sound, no reading needed, no accounts, no ads.
 

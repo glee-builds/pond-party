@@ -49,3 +49,18 @@ export const CRAB_LIGHT = '#f7a6a8';
 export const TIE = -1;
 export const TEAM_WON = 2;
 export const CRAB_WON = 3;
+
+// Quiet catch-up help, for games where two players play against each other. Returns how much
+// help a side gets, from 0 (level, or ahead) up to 1 (far behind). `mine` and `theirs` are the
+// two scores so far and `full` is the gap at which the help is at its strongest. A small gap
+// gives no help at all, so an even game is left alone.
+export function catchUp(mine, theirs, full) {
+  const gap = (Number(theirs) || 0) - (Number(mine) || 0);
+  const start = full * 0.2;
+  if (!(full > 0) || gap <= start) return 0;
+  return clamp((gap - start) / (full - start), 0, 1);
+}
+// The most the help changes things: a side that is far behind moves this much faster and has a
+// brush or paddle this much bigger. Gentle on purpose, so it is felt more than seen.
+export const CATCH_UP_SPEED = 0.25;
+export const CATCH_UP_SIZE = 0.3;

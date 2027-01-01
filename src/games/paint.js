@@ -3,10 +3,9 @@
 // shows who painted more squares. Now and then a rainbow bubble floats up: whoever swims into
 // it paints a big splash. In "together" mode both players are a team against a clumsy crab.
 
-import { EASY_FACTOR } from '../config.js';
 import {
   clamp, moveToward, fitField, makeRandom, PLAYER_COLORS, PLAYER_LIGHT, POND,
-  CRAB_COLOR, CRAB_LIGHT, TIE, TEAM_WON, CRAB_WON,
+  CRAB_COLOR, CRAB_LIGHT, TIE, TEAM_WON, CRAB_WON, catchUp, CATCH_UP_SPEED, CATCH_UP_SIZE,
 } from './common.js';
 import { drawAnimal } from '../animals.js';
 
@@ -25,6 +24,10 @@ const CELLS = COLS * ROWS;
 const ANIMAL_R = 7;
 const BRUSH_R = 11;
 const SPEED = 70; // units per second
+const HELP_GAP = CELLS / 6; // squares behind at which catch-up help is strongest
+const EASE_SECONDS = 1; // catch-up help arrives and leaves over this long, so nothing snaps
+// The brush of a side with this much catch-up help.
+const brushFor = (help) => BRUSH_R * (1 + CATCH_UP_SIZE * help);
 const ROUND_SECONDS = 40;
 const HURRY_SECONDS = 5; // the time bar changes shape for this long at the end
 
@@ -65,6 +68,19 @@ const CELL_Y = Array.from({ length: CELLS }, (_, i) => (Math.floor(i / COLS) + 0
 const inPondX = (x) => clamp(x, ANIMAL_R, FIELD_W - ANIMAL_R);
 const inPondY = (y) => clamp(y, ANIMAL_R, FIELD_H - ANIMAL_R);
 
+// Which sides may get catch-up help. Anything but two booleans means both.
+const helpable = (v) => (Array.isArray(v) && v.length === 2 && v.every((f) => typeof f === 'boolean')
+  ? [v[0], v[1]] : [true, true]);
+
+// Moves each side's help a little toward what the scores call for. Teammates get none.
+function easeHelp(state, scores, full, t) {
+  const most = t / EASE_SECONDS;
+  for (let i = 0; i < 2; i++) {
+    const want = !state.team && state.catchUp[i] ? catchUp(scores[i], scores[1 - i], full) : 0;
+    state.help[i] += clamp(want - state.help[i], -most, most);
+  }
+}
+
 export function create(opts) {
   const player = (i, y) => ({
     animal: opts.players[i].animal,
@@ -85,6 +101,8 @@ export function create(opts) {
     winner: -1,
     brain: [null, null], // what the computer player is aiming for
     team: opts.team === true,
+    catchUp: helpable(opts.catchUp),
+    help: [0, 0], // catch-up help each side has right now, 0 to 1
     seed,
     bubble: null, // { x, y, age } while one is on the pond
     bubbleNo: 0, // how many bubble times have come and gone
@@ -121,6 +139,8 @@ export function step(state, inputs, dt) {
   state.events = state.events.filter((e) => state.tick - e.step < EVENT_TICKS);
   if (state.phase === 'tally') { stepTally(state, t); return; }
 
+  easeHelp(state, [count(state.grid, 1), count(state.grid, 2)], HELP_GAP, t);
+
   // The clock waits for the first touch, so nobody loses time before they are ready.
   let ticking = state.timeLeft < ROUND_SECONDS;
   // The crab goes before the players, so a player wins where their trails cross.
@@ -133,10 +153,10 @@ export function step(state, inputs, dt) {
     if (!isTouch(input)) continue;
     ticking = true;
     const p = state.players[i];
-    const speed = SPEED * (p.easy ? EASY_FACTOR : 1);
+    const speed = SPEED * (1 + CATCH_UP_SPEED * state.help[i]);
     // Only a swimming animal paints, so two resting animals do not flicker over each other.
     if (moveToward(p, inPondX(input.x), inPondY(input.y), speed, t) > 0) {
-      paintAround(state.grid, p, i + 1);
+      paintAround(state.grid, p, i + 1, brushFor(state.help[i]));
       popBubble(state, i);
     }
   }
@@ -276,6 +296,7 @@ export function snapshot(state) {
     tally: round2(state.tallyT),
     over: state.over,
     winner: state.winner,
+    help: state.help.map(round2),
     tick: state.tick,
     team: state.team,
     crab: state.team ? [round1(state.crab.x), round1(state.crab.y)] : null,
@@ -295,11 +316,11 @@ export function applySnapshot(state, snap) {
   if (!snap || typeof snap !== 'object') return;
   const { p, g, phase, left, tally, over, winner } = snap;
   if (!Array.isArray(p) || p.length !== 2 || !isPoint(p[0]) || !isPoint(p[1])) return;
-  const { tick, team, crab, bubble, events } = snap;
+  const { tick, team, crab, bubble, events, help } = snap;
   if (team !== state.team) return; // the other device thinks this is a different kind of round
   if (typeof g !== 'string' || g.length !== CELLS || !(team ? /^[0123]+$/ : /^[012]+$/).test(g)) return;
   if (team ? !isPoint(crab) : crab !== null) return;
-  if (!isStep(tick) || !isBubble(bubble)) return;
+  if (!isStep(tick) || !isBubble(bubble) || !isPoint(help)) return;
   if (!Array.isArray(events) || events.length > MAX_EVENTS || !events.every(isEvent)) return;
   if ((phase !== 'play' && phase !== 'tally') || !Number.isFinite(left) || !Number.isFinite(tally)) return;
   const winners = team ? [TIE, TEAM_WON, CRAB_WON] : [TIE, 0, 1];
@@ -316,6 +337,7 @@ export function applySnapshot(state, snap) {
   state.over = over;
   state.winner = winner;
   state.tick = tick;
+  state.help = help.map((v) => clamp(v, 0, 1));
   if (team) {
     state.crab.x = inPondX(crab[0]);
     state.crab.y = inPondY(crab[1]);
@@ -834,6 +856,28 @@ function drawDrops(ctx, { scale, ox, oy }, view, time) {
   }
 }
 
+// A ring of small sparkles, slowly turning, around a side that is getting catch-up help.
+// It fades in with the help, and there is no flashing. (x, y, ring and size are in pixels.)
+function drawHelp(ctx, x, y, ring, size, who, help, time) {
+  if (!(help > 0.15)) return;
+  ctx.save();
+  ctx.globalAlpha = clamp((help - 0.15) * 4, 0, 0.9);
+  ctx.fillStyle = PLAYER_LIGHT[who];
+  ctx.beginPath();
+  for (let k = 0; k < 5; k++) {
+    const a = time * 0.7 + (k * Math.PI * 2) / 5;
+    const cx = x + Math.cos(a) * ring, cy = y + Math.sin(a) * ring;
+    ctx.moveTo(cx, cy - size);
+    for (let n = 1; n < 8; n++) {
+      const b = (n * Math.PI) / 4 - Math.PI / 2, d = n % 2 ? size * 0.35 : size;
+      ctx.lineTo(cx + Math.cos(b) * d, cy + Math.sin(b) * d);
+    }
+    ctx.closePath();
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
 // Notices what changed since the last frame. It works from the state alone, so the guest sees
 // the same cheering as the host.
 function watchForCheers(view, state, time) {
@@ -947,6 +991,10 @@ export function draw(ctx, w, h, state, me, time, localInput) {
       bob: happy ? time * 1.8 : time,
       flip: at.flip,
     });
+    // The ring sits at the edge of the helped brush, so it also shows how wide the brush is.
+    if (state.phase === 'play') {
+      drawHelp(ctx, ox + at.x * scale, oy + at.y * scale, brushFor(state.help[i]) * scale, 2.2 * scale, i, state.help[i], time);
+    }
   }
 
   if (state.bubble) drawBubble(ctx, spot, state.bubble, time);

@@ -8,8 +8,10 @@
 // Now and then the lily pad grows giant for a few seconds (a lucky surprise). There is no sound,
 // so hits, bounces and goals are recorded as short-lived "events" that draw() turns into cheering.
 
-import { clamp, dist, makeRandom, moveToward, fitField, PLAYER_COLORS, PLAYER_LIGHT, POND } from './common.js';
-import { EASY_FACTOR } from '../config.js';
+import {
+  clamp, dist, makeRandom, moveToward, fitField, PLAYER_COLORS, PLAYER_LIGHT, POND,
+  catchUp, CATCH_UP_SPEED, CATCH_UP_SIZE,
+} from './common.js';
 import { drawAnimal } from '../animals.js';
 
 export const id = 'hockey';
@@ -30,6 +32,8 @@ const GOAL_HALF = 22;      // the goal mouth is the middle 44 units of each end
 const FRICTION = 0.25;     // share of speed lost each second, roughly
 const WALL_BOUNCE = 0.9;
 const WIN_SCORE = 5;
+const HELP_GAP = 3;        // goals behind at which catch-up help is strongest
+const EASE_SECONDS = 1;    // catch-up help arrives and leaves over this long, so nothing snaps
 const PAUSE_TIME = 1.2;    // celebration after a goal
 const STILL_SPEED = 6;     // slower than this counts as "nearly still"
 const STILL_TIME = 3;
@@ -50,8 +54,8 @@ const EVENT_STEPS = 36;    // how long an event is remembered (about 1.2 seconds
 const MAX_EVENTS = 10;
 
 const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
-const paddleRadius = (player) => (player.easy ? PADDLE_R * EASY_FACTOR : PADDLE_R);
-const paddleSpeed = (player) => (player.easy ? PADDLE_SPEED * EASY_FACTOR : PADDLE_SPEED);
+const paddleRadius = (state, i) => PADDLE_R * (1 + CATCH_UP_SIZE * state.help[i]);
+const paddleSpeed = (state, i) => PADDLE_SPEED * (1 + CATCH_UP_SPEED * state.help[i]);
 // +1 means "toward my own goal" is up the y axis (player 0), -1 is down (player 1).
 const goalward = (i) => (i === 0 ? 1 : -1);
 
@@ -83,6 +87,19 @@ function record(state, kind, who, x, y, gap = 0) {
 
 // ---------------------------------------------------------------- rules
 
+// Which sides may get catch-up help. Anything but two booleans means both.
+const helpable = (v) => (Array.isArray(v) && v.length === 2 && v.every((f) => typeof f === 'boolean')
+  ? [v[0], v[1]] : [true, true]);
+
+// Moves each side's help a little toward what the scores call for.
+function easeHelp(state, scores, full, t) {
+  const most = t / EASE_SECONDS;
+  for (let i = 0; i < 2; i++) {
+    const want = state.catchUp[i] ? catchUp(scores[i], scores[1 - i], full) : 0;
+    state.help[i] += clamp(want - state.help[i], -most, most);
+  }
+}
+
 export function create(opts) {
   const given = (opts && opts.players) || [];
   const players = [0, 1].map((i) => ({
@@ -110,6 +127,8 @@ export function create(opts) {
       { x: W / 2, y: HOME_GAP, vx: 0, vy: 0 },
     ],
     scores: [0, 0],
+    catchUp: helpable(opts && opts.catchUp),
+    help: [0, 0],      // catch-up help each side has right now, 0 to 1
     pause: 0,
     scoredOn: -1,      // who was scored on last
     firstSide,         // where the very first nudge goes
@@ -126,17 +145,20 @@ export function step(state, inputs, dt) {
   state.step += 1;
   while (state.events.length && state.step - state.events[0].step > EVENT_STEPS) state.events.shift();
 
+  easeHelp(state, state.scores, HELP_GAP, dt);
+
   // Where each finger wants its paddle. No usable input means "stay put".
   const targets = [0, 1].map((i) => {
     const input = inputs && inputs[i];
     const p = state.paddles[i];
     if (!input || !Number.isFinite(input.x) || !Number.isFinite(input.y)) return { x: p.x, y: p.y };
-    return clampToHalf(i, input.x, input.y, paddleRadius(state.players[i]));
+    return clampToHalf(i, input.x, input.y, paddleRadius(state, i));
   });
 
   // Small sub-steps: in each one nothing moves farther than about 3 units, so a fast
   // paddle and a fast puck cannot jump past each other.
-  const count = Math.max(1, Math.ceil((dt * (PADDLE_SPEED + PUCK_SPEED)) / 3));
+  const fastest = Math.max(paddleSpeed(state, 0), paddleSpeed(state, 1));
+  const count = Math.max(1, Math.ceil((dt * (fastest + PUCK_SPEED)) / 3));
   const h = dt / count;
 
   if (state.pause > 0) {
@@ -201,7 +223,7 @@ function movePaddles(state, targets, h) {
   for (let i = 0; i < 2; i++) {
     const p = state.paddles[i];
     const fromX = p.x, fromY = p.y;
-    moveToward(p, targets[i].x, targets[i].y, paddleSpeed(state.players[i]), h);
+    moveToward(p, targets[i].x, targets[i].y, paddleSpeed(state, i), h);
     p.vx = (p.x - fromX) / h;
     p.vy = (p.y - fromY) / h;
   }
@@ -209,7 +231,7 @@ function movePaddles(state, targets, h) {
 
 function hitPaddle(state, i, r) {
   const puck = state.puck, p = state.paddles[i];
-  const reach = r + paddleRadius(state.players[i]);
+  const reach = r + paddleRadius(state, i);
   const d = dist(p.x, p.y, puck.x, puck.y);
   if (d >= reach) return;
   // The line from paddle center to puck center. If they sit exactly on top, push away from my goal.
@@ -224,14 +246,14 @@ function hitPaddle(state, i, r) {
     puck.vy -= 1.8 * closing * ny;
   }
   if (closing < -15) { // a real knock, not just resting against each other
-    const edge = paddleRadius(state.players[i]);
+    const edge = paddleRadius(state, i);
     record(state, 'hit', i, p.x + nx * edge, p.y + ny * edge, 6);
   }
 }
 
 function backOff(state, i, puckR) {
   const puck = state.puck, p = state.paddles[i];
-  const r = paddleRadius(state.players[i]);
+  const r = paddleRadius(state, i);
   const reach = puckR + r;
   const d = dist(p.x, p.y, puck.x, puck.y);
   if (d >= reach || d === 0) return;
@@ -302,7 +324,7 @@ function servePuck(state) {
   const i = state.scoredOn === 1 ? 1 : 0;
   const y = MID + goalward(i) * SERVE_GAP;
   const p = state.paddles[i];
-  const reach = PUCK_R + paddleRadius(state.players[i]);
+  const reach = PUCK_R + paddleRadius(state, i);
   const x = [W / 2, W / 4, (W * 3) / 4].find((spot) => dist(p.x, p.y, spot, y) > reach + 1) || W / 2;
   state.puck = { x, y, vx: 0, vy: 0 };
   state.still = 0;
@@ -337,6 +359,7 @@ export function snapshot(state) {
     winner: state.winner,
     step: state.step,
     giant: round(state.giant),
+    help: state.help.map(round),
     events: state.events.map((e) => ({ kind: e.kind, who: e.who, x: e.x, y: e.y, step: e.step })),
   };
 }
@@ -364,6 +387,7 @@ export function applySnapshot(state, snap) {
   if ([-1, 0, 1].includes(snap.winner)) state.winner = snap.winner;
   if (Number.isFinite(snap.step) && snap.step >= 0) state.step = Math.floor(snap.step);
   if (Number.isFinite(snap.giant)) state.giant = clamp(snap.giant, 0, GIANT_TIME);
+  if (numbers(snap.help, 2)) state.help = snap.help.map((v) => clamp(v, 0, 1));
   if (Array.isArray(snap.events)) {
     state.events = snap.events.slice(-MAX_EVENTS)
       .filter((e) => e && EVENT_KINDS.includes(e.kind) && [-1, 0, 1].includes(e.who)
@@ -426,7 +450,7 @@ export function bot(state, me, time, level) {
       ty = puck.y - back * 6;
     }
   }
-  const want = clampToHalf(i, tx, ty, paddleRadius(state.players[i]));
+  const want = clampToHalf(i, tx, ty, paddleRadius(state, i));
   const next = { x: p.x, y: p.y };
   // A touch keener on a giant pad, because it is such an inviting target.
   const speed = BOT_SPEED * skill.speed;
@@ -480,6 +504,28 @@ function since(state, kind, who) {
   return Infinity;
 }
 
+// A ring of small sparkles, slowly turning, around a side that is getting catch-up help.
+// It fades in with the help, and there is no flashing. (x, y, ring and size are in pixels.)
+function drawHelp(ctx, x, y, ring, size, who, help, time) {
+  if (!(help > 0.15)) return;
+  ctx.save();
+  ctx.globalAlpha = clamp((help - 0.15) * 4, 0, 0.9);
+  ctx.fillStyle = PLAYER_LIGHT[who];
+  ctx.beginPath();
+  for (let k = 0; k < 5; k++) {
+    const a = time * 0.7 + (k * Math.PI * 2) / 5;
+    const cx = x + Math.cos(a) * ring, cy = y + Math.sin(a) * ring;
+    ctx.moveTo(cx, cy - size);
+    for (let n = 1; n < 8; n++) {
+      const b = (n * Math.PI) / 4 - Math.PI / 2, d = n % 2 ? size * 0.35 : size;
+      ctx.lineTo(cx + Math.cos(b) * d, cy + Math.sin(b) * d);
+    }
+    ctx.closePath();
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
 // The animal squashes a little when it hits. Nothing else moves, to keep the table calm.
 function drawPaddle(ctx, state, i, x, y, r, time) {
   drawRing(ctx, x, y, r, i);
@@ -490,6 +536,7 @@ function drawPaddle(ctx, state, i, x, y, r, time) {
   ctx.scale(1 + squash, 1 - squash);
   drawAnimal(ctx, state.players[i].animal, 0, 0, r * 0.7, { player: i, bob: time });
   ctx.restore();
+  if (!state.over) drawHelp(ctx, x, y, r * 1.3, r * 0.22, i, state.help[i], time);
 }
 
 // A star with `points` tips, filled with the current fillStyle.
@@ -673,10 +720,10 @@ export function draw(ctx, w, h, state, me, time, localInput) {
   drawPad(ctx, px, py, puckR * s, view.puck.x * 0.04);
   drawBloom(ctx, px, py, puckR * s, (puckR - PUCK_R) / (PUCK_R * (GIANT_SCALE - 1)));
 
-  drawPaddle(ctx, state, other, sx(view.paddle.x), sy(view.paddle.y), paddleRadius(state.players[other]) * s, time);
+  drawPaddle(ctx, state, other, sx(view.paddle.x), sy(view.paddle.y), paddleRadius(state, other) * s, time);
 
   // My paddle follows my finger at once; without a finger it comes from the state.
-  const r = paddleRadius(state.players[mine]);
+  const r = paddleRadius(state, mine);
   let at = state.paddles[mine];
   if (localInput && Number.isFinite(localInput.x) && Number.isFinite(localInput.y)) {
     at = clampToHalf(mine, localInput.x, localInput.y, r);

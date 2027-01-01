@@ -74,7 +74,7 @@ Rules for game modules:
 
 - No DOM access, no network, no `Date.now()` or `Math.random()` inside `create`, `step`, `snapshot`, `applySnapshot` or `bot`. Use `makeRandom(seed)` from `common.js`. That keeps the rules testable.
 - Players are told apart by pattern as well as color: player 0 is orange with spots, player 1 is purple with stripes (`PLAYER_COLORS` in `common.js`).
-- "Go easy" (`players[i].easy`) multiplies that player's speed (and hockey paddle size) by `EASY_FACTOR` from `config.js`.
+- `players[i].easy` is left over from an old "go easy" switch. Games accept it and ignore it; see "Quiet catch-up help" below.
 - No text is needed to play. Progress is shown with pictures. Splash Paint has a timer, drawn as a draining bar, because the owner asked for one after playing.
 - Portrait phone first. The canvas can be any size from 320x560 up to a tablet in either direction; fit the field with `fitField` and fill the rest with pond water.
 
@@ -106,7 +106,7 @@ showNotice(kind)                // 'lost' | 'hostleft' | 'unreachable': a pictur
 
 handlers: `onHost()`, `onJoin()` (open the pad), `onCode(code)`, `onSolo()`, `onAnimal(id)`, `onGame(id)`, `onMode('versus' | 'team')`, `onEasy(boolean)`, `getEasy()` (the saved switch, for the home screen), `onUpdate(say)` (look for a newer version; `say(text)` shows a line in the parents section), `onBack()` (leave the room / go home).
 
-The "go easy" switch sits in the parents section, behind the gear.
+The "go easy" switch was removed when quiet catch-up help arrived.
 
 ## Together mode (team against the crab)
 
@@ -148,3 +148,19 @@ Rules are in `src/limit.js` (pure, tested in `tests/limit.test.js`). `main.js` k
 ## Computer player levels
 
 `bot(state, me, time, level)` takes an optional fourth argument, `'easy'`, `'medium'` or `'hard'` (`BOT_LEVELS` in `src/config.js`; anything else means medium). Each game keeps its own small `BOT_SKILL` table. `main.js` saves the chosen level in the profile and passes it on; `showLobby(lobby, me, canPick, bot)` shows the three-star chooser when `bot` is a level (playing alone) and hides it when it is null. `tests/bots.test.js` checks that a harder level beats an easier one in every game.
+
+## Taps
+
+`main.js` adds three fields to every input it makes: `tap` (a count of touches this round, going up by one on each new touch), and `tx`, `ty` (where that latest touch landed, in the game's units). A game that needs single taps compares `tap` with the last one it handled for that player. Games that follow a finger ignore them.
+
+## Quiet catch-up help
+
+In versus rounds of Splash Paint, Berry Gobble and Lily Pad Hockey the side that is behind gets a little help that fades as the score evens out. `catchUp(mine, theirs, full)` in `common.js` gives the amount (0 to 1); `CATCH_UP_SPEED` and `CATCH_UP_SIZE` are the most it changes speed and brush or paddle size. `create(opts)` takes `opts.catchUp`, two booleans saying which sides may be helped (default both). `main.js` passes `[true, false]` when playing alone, so the computer player is never helped and the chosen level stays what it is. Nobody is helped in together mode. A helped animal shows a small ring of sparkles so the help can be seen. This replaces the old "go easy" switch: the `easy` field still travels in the lobby messages but the games no longer use it.
+
+## Memory Match
+
+`src/games/match.js`: a calm, turn-taking game. Twelve lily pads lie face down, hiding six pairs of pond pictures. On their turn a player taps two pads. A pair stays face up in that player's color and pattern, scores one, and the same player goes again. Otherwise both flip back after a moment and the turn passes. The round ends when every pair is found. It is versus only (not in `TEAM_GAMES`) and has no lucky surprise or catch-up help, because the game is mostly luck already.
+
+## The sunset warning
+
+`drawSunset()` in `main.js` draws over the game and the tally when `secondsLeft(limit)` is 120 or less: a small round picture in the top right corner where a sun sinks into the water as the time runs out. It shows no numbers and does not flash. With the limit off nothing is drawn. Each device draws its own, from its own limit.

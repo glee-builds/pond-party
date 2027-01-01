@@ -63,11 +63,11 @@ test('every corner can be reached by the brush', () => {
   for (const i of [0, 19, 620, 639]) assert.equal(s.grid[i], 1, 'corner ' + i);
 });
 
-test('an easy player is slower', () => {
+test('the old easy flag has no effect', () => {
   const s = make(false, true);
   const y0 = s.players[0].y, y1 = s.players[1].y;
   step(s, [at(50, 80), at(50, 80)], DT);
-  assert.near(s.players[1].y - y1, (y0 - s.players[0].y) * 0.7, 1e-6);
+  assert.near(s.players[1].y - y1, y0 - s.players[0].y, 1e-6);
 });
 
 test('junk inputs never throw or make NaN', () => {
@@ -455,6 +455,74 @@ test('the team snapshot carries the crab, and mismatched or junk ones are refuse
   assert.equal(JSON.stringify([guest, plain]), before);
   applySnapshot(guest, { ...good, crab: [1e308, -1e308] });
   assert(inside(guest.crab), 'clamped');
+});
+
+// ---------- quiet catch-up help ----------
+
+const withHelp = (catchUp, team = false) =>
+  create({ players: [{ animal: 'frog' }, { animal: 'duck' }], seed: 7, team, catchUp });
+
+test('no catch-up help when level or ahead', () => {
+  const s = make();
+  run(s, [null, null], 60);
+  assert.equal(s.help.join(), '0,0');
+  s.grid = gridOf(300, 100);
+  run(s, [null, null], 60);
+  assert.equal(s.help[0], 0);
+});
+
+test('a side far behind eases up to a faster swim and a wider brush, then loses it', () => {
+  const s = make();
+  s.grid = gridOf(0, 300); // the top of the pond, well away from player 0
+  run(s, [null, null], 1);
+  assert(s.help[0] > 0 && s.help[0] < 0.1, 'jumped to ' + s.help[0]);
+  run(s, [null, null], 40);
+  assert.equal(s.help.join(), '1,0');
+  const y = s.players[0].y;
+  step(s, [at(50, 0), null], DT);
+  assert.near(y - s.players[0].y, 70 * 1.25 * DT, 1e-9);
+  // From (50, 139) this square is about 11.8 away: past the usual brush, inside the helped one.
+  const cell = 25 * 20 + 9;
+  for (const [state, want] of [[s, 1], [make(), 0]]) {
+    Object.assign(state.players[0], { x: 50, y: 140 });
+    step(state, [at(50, 139), null], DT);
+    assert.equal(state.grid[cell], want);
+  }
+  s.grid = gridOf(200, 200);
+  run(s, [null, null], 40);
+  assert.equal(s.help.join(), '0,0');
+});
+
+test('a side that may not be helped never is, and junk means both may', () => {
+  const s = withHelp([true, false]);
+  s.grid = gridOf(300, 0);
+  run(s, [null, null], 60);
+  assert.equal(s.help.join(), '0,0');
+  for (const junk of [undefined, null, 'no', 5, [], [false], [0, 1], [false, false, false], {}]) {
+    assert.equal(withHelp(junk).catchUp.join(), 'true,true');
+  }
+  assert.equal(withHelp([false, false]).catchUp.join(), 'false,false');
+});
+
+test('teammates get no catch-up help', () => {
+  const s = withHelp(undefined, true);
+  s.grid = gridOf(0, 300);
+  run(s, [at(50, 100), null], 60);
+  assert.equal(s.help.join(), '0,0');
+});
+
+test('the guest gets the same help as the host, and junk help is refused', () => {
+  const host = make(), guest = make();
+  host.grid = gridOf(0, 300);
+  run(host, [null, null], 20);
+  applySnapshot(guest, copy(host));
+  assert.near(guest.help[0], host.help[0], 0.006);
+  assert.equal(guest.help[1], 0);
+  const before = JSON.stringify(guest), good = copy(host);
+  for (const help of [undefined, null, 'x', [1], [NaN, 0], ['1', 0]]) applySnapshot(guest, { ...good, help });
+  assert.equal(JSON.stringify(guest), before);
+  applySnapshot(guest, { ...good, help: [99, -99] });
+  assert.equal(guest.help.join(), '1,0');
 });
 
 done();
