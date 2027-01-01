@@ -9,13 +9,11 @@ export const GAME_TAG = 'pond-party';
 export const PROTOCOL = 1;
 
 export const ANIMALS = ['frog', 'duck', 'turtle', 'fish', 'otter', 'dragonfly'];
-export const GAMES = ['paint', 'berry', 'hockey'];
+export const GAMES = ['paint', 'berry', 'hockey', 'match'];
 
 // The host steps the game this many times a second.
 export const STEP_HZ = 30;
 
-// "Go easy" slows that player's animal (and shrinks its hockey paddle) by this factor.
-export const EASY_FACTOR = 0.7;
 
 // 'versus': the two players play against each other. 'team': they play together against the crab.
 export const MODES = ['versus', 'team'];
@@ -24,7 +22,7 @@ export const TEAM_GAMES = ['paint', 'berry'];
 
 // The version shown in the parents section. Raise it by one in every change to the app, so the
 // update button can tell a newer copy from the one that is running.
-export const VERSION = 9;
+export const VERSION = 10;
 
 // Every file the app loads. The update button fetches each one fresh before reloading.
 // `tools/test.sh` checks this list against the files on disk.
@@ -44,6 +42,7 @@ export const APP_FILES = [
   'src/games/paint.js',
   'src/games/berry.js',
   'src/games/hockey.js',
+  'src/games/match.js',
 ];
 
 // How good the computer player is in "play alone". 'medium' is how it has always played.

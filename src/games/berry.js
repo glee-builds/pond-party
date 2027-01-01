@@ -4,9 +4,9 @@
 // See docs/architecture.md for what each exported function must do.
 import {
   clamp, lerp, dist, makeRandom, moveToward, fitField, PLAYER_COLORS, PLAYER_LIGHT, POND,
-  CRAB_COLOR, CRAB_LIGHT, TIE, TEAM_WON, CRAB_WON,
+  CRAB_COLOR, CRAB_LIGHT, TIE, TEAM_WON, CRAB_WON, catchUp, CATCH_UP_SPEED, CATCH_UP_SIZE,
 } from './common.js';
-import { EASY_FACTOR, STEP_HZ } from '../config.js';
+import { STEP_HZ } from '../config.js';
 import { drawAnimal } from '../animals.js';
 
 export const id = 'berry';
@@ -31,6 +31,8 @@ const MAX_SCORE = TOTAL + MAX_GOLD * (GOLD_WORTH - 1);
 const EVENT_STEPS = STEP_HZ; // eat events are remembered for one second
 const MAX_EVENTS = 8;
 const CRAB = 2;              // the crab's digit in `eaten` and in events (players are 0 and 1)
+const HELP_GAP = 4;          // points behind at which catch-up help is strongest
+const EASE_SECONDS = 1;      // catch-up help arrives and leaves over this long, so nothing snaps
 
 // The crab is slow and clumsy on purpose.
 const CRAB_SPEED = SPEED * 0.45;
@@ -70,6 +72,19 @@ function tally(state) {
   }
 }
 
+// Which sides may get catch-up help. Anything but two booleans means both.
+const helpable = (v) => (Array.isArray(v) && v.length === 2 && v.every((f) => typeof f === 'boolean')
+  ? [v[0], v[1]] : [true, true]);
+
+// Moves each side's help a little toward what the scores call for. Teammates get none.
+function easeHelp(state, scores, full, t) {
+  const most = t / EASE_SECONDS;
+  for (let i = 0; i < 2; i++) {
+    const want = !state.team && state.catchUp[i] ? catchUp(scores[i], scores[1 - i], full) : 0;
+    state.help[i] += clamp(want - state.help[i], -most, most);
+  }
+}
+
 export function create(opts) {
   const seed = (opts.seed >>> 0) || 1;
   const state = {
@@ -85,6 +100,8 @@ export function create(opts) {
       score: 0,                // golden berries count three times
     })),
     team: !!opts.team,
+    catchUp: helpable(opts.catchUp),
+    help: [0, 0],              // catch-up help each side has right now, 0 to 1
     crab: null,
     berries: [],
     eaten: '',                 // who ate each berry, in order, e.g. '0110' (2 is the crab)
@@ -134,12 +151,14 @@ export function step(state, inputs, dt) {
   state.step++;
   while (state.events.length && state.step - state.events[0].step >= EVENT_STEPS) state.events.shift();
 
+  easeHelp(state, state.players.map((p) => p.score), HELP_GAP, t);
+
   // Swim toward each finger. A lifted finger still counts as the last place pointed at.
   state.players.forEach((p, i) => {
     const input = inputs && inputs[i];
     const r = radiusFor(p.score);
     if (input && Number.isFinite(input.x) && Number.isFinite(input.y)) {
-      const speed = SPEED * (p.easy ? EASY_FACTOR : 1);
+      const speed = SPEED * (1 + CATCH_UP_SPEED * state.help[i]);
       moveToward(p, clamp(input.x, r, FW - r), clamp(input.y, r, FH - r), speed, t);
     }
     // Also after eating: a bigger animal must not poke over the edge.
@@ -211,7 +230,8 @@ function moveCrab(state, t) {
 function eatBerries(state) {
   state.berries = state.berries.filter((berry) => {
     // How deep each animal overlaps this berry (above 0 means touching).
-    const [d0, d1] = state.players.map((p) => radiusFor(p.score) + BERRY_R - dist(p.x, p.y, berry.x, berry.y));
+    const [d0, d1] = state.players.map((p, i) => (radiusFor(p.score) + BERRY_R) * (1 + CATCH_UP_SIZE * state.help[i])
+      - dist(p.x, p.y, berry.x, berry.y));
     let who;
     if (d0 > 0 || d1 > 0) {
       // If both touch it, the closer one gets it; an exact draw takes turns.
@@ -251,6 +271,7 @@ export function snapshot(state) {
     v: state.events.map((v) => [v.who, round2(v.x), round2(v.y), v.golden ? 1 : 0, v.berry, v.step]),
     o: state.over,
     w: state.winner,
+    h: state.help.map(round2),
   };
   if (state.crab) snap.k = [round2(state.crab.x), round2(state.crab.y)];
   return snap;
@@ -267,6 +288,7 @@ function validSnapshot(s, team) {
   if (!Number.isInteger(s.n) || s.n < 0) return false;
   if (!Array.isArray(s.p) || s.p.length !== 2 || !s.p.every((p) => numbers(p, 2))) return false;
   if (team ? !numbers(s.k, 2) : s.k !== undefined) return false;
+  if (!numbers(s.h, 2)) return false;
 
   if (typeof s.e !== 'string' || s.e.length > TOTAL || !(team ? /^[012]*$/ : /^[01]*$/).test(s.e)) return false;
   if (typeof s.g !== 'string' || s.g.length !== s.e.length || !/^[01]*$/.test(s.g)) return false;
@@ -310,6 +332,7 @@ export function applySnapshot(state, snap) {
   ));
   state.over = snap.o;
   state.winner = snap.w;
+  state.help = snap.h.map((v) => clamp(v, 0, 1));
 }
 
 // ---------- input and computer player ----------
@@ -527,6 +550,28 @@ function drawSplash(ctx, b) {
   ctx.globalAlpha = 1;
 }
 
+// A ring of small sparkles, slowly turning, around a side that is getting catch-up help.
+// It fades in with the help, and there is no flashing. (x, y, ring and size are in pixels.)
+function drawHelp(ctx, x, y, ring, size, who, help, time) {
+  if (!(help > 0.15)) return;
+  ctx.save();
+  ctx.globalAlpha = clamp((help - 0.15) * 4, 0, 0.9);
+  ctx.fillStyle = PLAYER_LIGHT[who];
+  ctx.beginPath();
+  for (let k = 0; k < 5; k++) {
+    const a = time * 0.7 + (k * Math.PI * 2) / 5;
+    const cx = x + Math.cos(a) * ring, cy = y + Math.sin(a) * ring;
+    ctx.moveTo(cx, cy - size);
+    for (let n = 1; n < 8; n++) {
+      const b = (n * Math.PI) / 4 - Math.PI / 2, d = n % 2 ? size * 0.35 : size;
+      ctx.lineTo(cx + Math.cos(b) * d, cy + Math.sin(b) * d);
+    }
+    ctx.closePath();
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
 // One swimmer on screen. Just after eating it squashes, stretches and grins.
 function drawSwimmer(ctx, animal, x, y, r, opts, ateAgo) {
   const chewing = ateAgo < 0.6;
@@ -697,6 +742,10 @@ export function draw(ctx, w, h, state, me, time, localInput) {
       bob: time,
       flip: v.flip,
     }, ateAgo(i));
+    if (!state.over) {
+      const r = radiusFor(p.score) * scale;
+      drawHelp(ctx, ox + v.x * scale, oy + v.y * scale, r * 1.5, r * 0.28, i, state.help[i], time);
+    }
   });
 
   // Cheers go on top, so the animal that just ate does not hide them.

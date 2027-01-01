@@ -6,11 +6,13 @@ import { drawAnimal } from '../animals.js';
 import * as paint from '../games/paint.js';
 import * as berry from '../games/berry.js';
 import * as hockey from '../games/hockey.js';
+import * as match from '../games/match.js';
 
 const GAME_CARDS = [
   { id: 'paint', label: 'Splash Paint', draw: paint.drawCard },
   { id: 'berry', label: 'Berry Gobble', draw: berry.drawCard },
   { id: 'hockey', label: 'Lily Pad Hockey', draw: hockey.drawCard },
+  { id: 'match', label: 'Memory Match', draw: match.drawCard },
 ];
 
 const ICON_URL = new URL('../../assets/icon.svg', import.meta.url).href;
@@ -245,20 +247,9 @@ export function createScreens(root, handlers) {
   // The parents section: a panel behind the gear. Tapping the gear asks a times-table question
   // on a number pad, so a young player cannot open it. (An earlier version needed a two-second
   // hold, which did not work reliably on a phone.) It holds the update button, the daily limit
-  // and the "go easy" switch.
-  // Used on the home screen and in the lobby. Returns { gear, panel, setEasy }.
+  // (the old "go easy" switch is gone: quiet catch-up help replaced it).
+  // Used on the home screen and in the lobby. Returns { gear, panel }.
   function parentsSection() {
-    const knob = el('span', { class: 'knob' }, PICTURES.check());
-    const easy = tap('switch', 'Go easy on this device', () => {
-      const on = easy.getAttribute('aria-checked') !== 'true';
-      easy.setAttribute('aria-checked', String(on));
-      handlers.onEasy(on);
-    }, el('span', { class: 'turtle', 'aria-hidden': 'true' }, '🐢'),
-      el('span', {}, 'Go easy on this device'),
-      el('span', { class: 'track', 'aria-hidden': 'true' }, knob));
-    easy.setAttribute('role', 'switch');
-    const setEasy = (on) => easy.setAttribute('aria-checked', String(!!on));
-    setEasy(typeof handlers.getEasy === 'function' && handlers.getEasy());
 
     // The update button asks main.js to look for a newer version. `say` shows what happened.
     const status = el('p', { class: 'update-status', role: 'status' }, `Version ${VERSION}`);
@@ -331,7 +322,6 @@ export function createScreens(root, handlers) {
         update, status,
         el('p', { class: 'hint' }, 'Update both devices so they can play together.'),
         limitBox,
-        easy,
         tap('round close', 'Close', close, PICTURES.close()));
     const panel = el('div', { class: 'overlay', role: 'dialog', 'aria-label': 'For parents' }, gate, inside);
     panel.hidden = true;
@@ -339,7 +329,7 @@ export function createScreens(root, handlers) {
       say(`Version ${VERSION}`); showLimit(); ask();
       gate.hidden = false; inside.hidden = true; panel.hidden = false;
     }, PICTURES.gear());
-    return { gear, panel, setEasy };
+    return { gear, panel };
   }
 
   // ---- all done for today ----
@@ -470,7 +460,7 @@ export function createScreens(root, handlers) {
     let lobby = null, me = 0, shown = '';
 
     // the parents section, behind the gear
-    const { gear, panel, setEasy } = parentsSection();
+    const { gear, panel } = parentsSection();
 
     // The two mode buttons are made once; fill() only moves the ring and tick.
     const modeButtons = MODES.map((mode) => {
@@ -563,7 +553,6 @@ export function createScreens(root, handlers) {
         lobby = nextLobby;
         me = nextMe;
         bot = BOT_LEVELS.includes(nextBot) ? nextBot : null;
-        setEasy(lobby.players[me].easy);
         fill(canPick);
         startPainting();
       },

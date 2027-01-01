@@ -1,6 +1,5 @@
 import { test, assert, done } from './harness.js';
 import * as hockey from '../src/games/hockey.js';
-import { EASY_FACTOR } from '../src/config.js';
 import { PLAYER_COLORS } from '../src/games/common.js';
 
 const DT = 1 / 30;
@@ -44,15 +43,15 @@ test('paddles stay in their own half', () => {
   assert(s.paddles[1].x <= 89 && s.paddles[1].y <= 99, 'player 1 left its half');
 });
 
-test('paddles obey the speed cap, slower and smaller when easy', () => {
+test('paddles obey the speed cap, and the old easy flag has no effect', () => {
   const s = hockey.create(opts(true, false));
   s.puck = { x: 50, y: 110, vx: 0, vy: 0 };
   s.paddles = [{ x: 15, y: 200, vx: 0, vy: 0 }, { x: 15, y: 20, vx: 0, vy: 0 }];
   hockey.step(s, [at(95, 200), at(95, 20)], DT);
-  assert.near(s.paddles[0].x - 15, 260 * EASY_FACTOR * DT, 0.001);
+  assert.near(s.paddles[0].x - 15, 260 * DT, 0.001);
   assert.near(s.paddles[1].x - 15, 260 * DT, 0.001);
   run(s, 1, [at(0, 200), null]);
-  assert.near(s.paddles[0].x, 11 * EASY_FACTOR, 0.001);
+  assert.near(s.paddles[0].x, 11, 0.001);
 });
 
 test('the puck bounces off both side walls', () => {
@@ -565,6 +564,68 @@ test('applySnapshot rejects junk in the new fields', () => {
   hockey.applySnapshot(s, { events: Array(500).fill({ kind: 'goal', who: 1, x: 1e9, y: -5, step: 2, extra: 'z' }) });
   assert.equal(s.events.length, 10);
   assert.equal(JSON.stringify(s.events[0]), JSON.stringify({ kind: 'goal', who: 1, x: 100, y: 0, step: 2 }));
+});
+
+// ---- quiet catch-up help ----
+
+const withHelp = (catchUp) => hockey.create({ ...opts(), catchUp });
+
+test('no catch-up help when level or ahead', () => {
+  const s = hockey.create(opts());
+  run(s, 2);
+  assert.equal(s.help.join(), '0,0');
+  s.scores = [3, 0];
+  run(s, 2);
+  assert.equal(s.help[0], 0);
+});
+
+test('a side three goals behind eases up to a bigger, faster paddle, then loses it', () => {
+  const s = clearTable();
+  s.scores = [0, 3];
+  run(s, DT);
+  assert(s.help[0] > 0 && s.help[0] < 0.1, 'jumped to ' + s.help[0]);
+  run(s, 1.5);
+  assert.equal(s.help.join(), '1,0');
+  s.paddles[0] = { x: 50, y: 180, vx: 0, vy: 0 };
+  hockey.step(s, [at(100, 180), null], DT);
+  assert.near(s.paddles[0].x - 50, 260 * 1.25 * DT, 0.001);
+  run(s, 1, [at(0, 220), null]);
+  assert.near(s.paddles[0].x, 11 * 1.3, 0.001);
+  assert.near(s.paddles[0].y, 220 - 11 * 1.3, 0.001);
+  // A puck 19 units away is clear of a normal paddle (reach 18) and touches the helped one.
+  s.paddles[0] = { x: 50, y: 180, vx: 0, vy: 0 };
+  s.puck = { x: 50, y: 161, vx: 0, vy: 0 };
+  hockey.step(s, [null, null], DT);
+  assert.near(s.paddles[0].y - s.puck.y, 7 + 11 * 1.3, 0.001);
+  s.scores = [3, 3];
+  run(s, 1.5);
+  assert.equal(s.help.join(), '0,0');
+});
+
+test('a side that may not be helped never is, and junk means both may', () => {
+  const s = withHelp([true, false]);
+  s.scores = [4, 0];
+  run(s, 2);
+  assert.equal(s.help.join(), '0,0');
+  for (const junk of [undefined, null, 'no', 5, [], [false], [0, 1], [false, false, false], {}]) {
+    assert.equal(withHelp(junk).catchUp.join(), 'true,true');
+  }
+  assert.equal(withHelp([false, false]).catchUp.join(), 'false,false');
+});
+
+test('the guest gets the same help as the host, junk help is refused, and it draws', () => {
+  const host = clearTable(), guest = hockey.create(opts());
+  host.scores = [0, 3];
+  run(host, 0.5);
+  hockey.applySnapshot(guest, JSON.parse(JSON.stringify(hockey.snapshot(host))));
+  assert.near(guest.help[0], host.help[0], 0.006);
+  assert.equal(guest.help[1], 0);
+  const before = JSON.stringify(guest);
+  for (const help of [undefined, null, 'x', [1], [NaN, 0], ['1', 0]]) hockey.applySnapshot(guest, { help });
+  assert.equal(JSON.stringify(guest), before);
+  hockey.applySnapshot(guest, { help: [99, -99] });
+  assert.equal(guest.help.join(), '1,0');
+  for (const me of [0, 1]) hockey.draw(fakeCtx(), 390, 844, guest, me, 1, at(50, 160));
 });
 
 done();
