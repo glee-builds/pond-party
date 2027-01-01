@@ -29,13 +29,17 @@ const profile = loadProfile();
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 let W = 0, H = 0;
+// The stylesheet keeps the canvas inside the phone's safe area (clear of the status bar, the
+// notch and the home bar), so the game is sized from the canvas's own box, not the window.
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  W = window.innerWidth; H = window.innerHeight;
+  W = canvas.clientWidth || window.innerWidth; H = canvas.clientHeight || window.innerHeight;
   canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
+// A phone can report its new size a moment late after turning or after the app comes back to
+// the front, so the frame loop also calls this whenever the box no longer matches.
+const fitCanvas = () => { if (canvas.clientWidth !== W || canvas.clientHeight !== H) resize(); };
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
 resize();
@@ -351,6 +355,7 @@ function drawDance(time) {
 
 let lastFrame = performance.now();
 function frame(now) {
+  fitCanvas();
   const dt = Math.min(0.25, (now - lastFrame) / 1000); // a long pause (tab hidden) is skipped, not replayed
   lastFrame = now;
   const time = now / 1000;
