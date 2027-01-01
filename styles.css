@@ -315,9 +315,10 @@ h1 {
   min-height: 0;
   display: flex;
   justify-content: center;
-  gap: 4cqw;
-  /* leave room for the corner buttons */
-  width: calc(100% - 2 * clamp(48px, 13cqmin, 76px) - 8px);
+  gap: 3cqw;
+  /* the row sits below the corner buttons and uses the full width */
+  width: 100%;
+  padding: clamp(52px, 14cqmin, 84px) 10px 0;
 }
 .player {
   display: flex;
@@ -338,6 +339,25 @@ h1 {
 }
 .marker { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); height: clamp(18px, 4vmin, 32px); }
 .me .spot { border-color: var(--white); border-style: dashed; background: rgb(255 255 255 / 0.25); }
+/* my own animal and the crab are buttons */
+button.player { background: none; padding: 0; }
+button.player:active .spot { transform: scale(0.95); }
+/* the crab: faint with a plus until it is asked to join, then bright with a tick */
+.crab-spot .spot { border-color: rgb(255 255 255 / 0.6); border-style: dotted; }
+.crab-spot:not(.on) .spot canvas { opacity: 0.45; filter: grayscale(0.6); }
+.crab-spot.on .spot { border-style: solid; border-color: var(--sun); background: var(--white); }
+.crab-mark {
+  position: absolute; right: -4%; bottom: -4%;
+  width: 34%; height: 34%; min-width: 26px; min-height: 26px;
+  padding: 4px; border-radius: 50%;
+  background: var(--white); border: 3px solid var(--ink);
+}
+.crab-spot.on .crab-mark { background: var(--sun); }
+.crab-mark .pic { stroke-width: 7; }
+/* the animal choices, in a small panel */
+.animal-panel { width: auto; padding: 20px; }
+.animal-panel .animals { --a: clamp(64px, 24cqw, 100px); gap: 12px; }
+.animal-panel .choice { background: #e8f5fc; }
 .spot canvas, .empty { position: absolute; inset: 0; width: 100%; height: 100%; }
 .empty .ripples { position: absolute; inset: 0; }
 .empty .pic { position: absolute; inset: 15%; width: 70%; height: 70%; opacity: 0.45; }
@@ -421,15 +441,16 @@ h1 {
 .games {
   position: relative;
   flex: none;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, auto);   /* two by two; two side by side with the crab in */
   justify-content: center;
-  gap: 2cqw;
+  gap: max(10px, 3cqw);
   width: 100%;
   padding-bottom: 8px;
 }
 .card {
   position: relative;
-  width: min(22.5cqw, 23cqh, 240px);   /* four games fit in one row */
+  width: min(42cqw, 24cqh, 260px);
   aspect-ratio: 1;
   padding: 6px;
   border-radius: 18px;
@@ -446,7 +467,7 @@ h1 {
   background: rgb(255 255 255 / 0.94);
   color: #12384a;
   font-weight: 800;
-  font-size: clamp(10px, 2.9cqw, 22px);
+  font-size: clamp(12px, 4.4cqw, 24px);
   line-height: 1.1;
   text-align: center;
   pointer-events: none;
@@ -496,33 +517,15 @@ h1 {
   font-size: min(10cqw, 8cqh, 60px);
 }
 
+/* a sideways phone: the four games go in one row to save height */
 @container (orientation: landscape) and (max-height: 620px) {
-  .mode { width: min(17cqw, 150px); height: clamp(56px, 18cqh, 80px); }
-  .animals { --a: clamp(48px, min(11cqw, 17cqh), 90px); grid-template-columns: repeat(6, var(--a)); }
-  .card { width: min(19cqw, 30cqh); }
-  .friend-wait { width: min(24cqw, 30cqh); }
-}
-/* a short sideways phone: the mode switch sits beside the game cards to save height */
-@media (orientation: landscape) and (max-height: 520px) {
-  .lobby {
-    display: grid;
-    grid-template-columns: auto auto;
-    grid-template-rows: minmax(0, 1fr) auto auto auto;
-    grid-template-areas: "players players" "animals animals" "levels levels" "modes games";
-    justify-content: center;
-    justify-items: center;
-    align-items: center;
-    column-gap: 4cqw;
-  }
-  .players { grid-area: players; align-self: stretch; }
-  .animals { grid-area: animals; }
-  .modes { grid-area: modes; width: auto; }
-  .levels { grid-area: levels; }
-  .games { grid-area: games; width: auto; }
+  .games { grid-template-columns: repeat(4, auto); }
+  .card { width: min(19cqw, 34cqh); }
+  .friend-wait { width: min(19cqw, 34cqh); }
 }
 @container (min-width: 700px) and (min-height: 620px) {
   .animals { --a: min(13cqw, 13cqh, 120px); grid-template-columns: repeat(6, var(--a)); gap: 16px; }
-  .card { width: min(22cqw, 28cqh, 260px); }
+  .card { width: min(30cqw, 24cqh, 260px); }
 }
 
 /* ---------- hold-to-press buttons ---------- */

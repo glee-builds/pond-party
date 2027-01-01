@@ -1,6 +1,6 @@
 // The menu screens. Every show* call replaces what is inside `root`.
 // The contract is in docs/architecture.md, "Screens".
-import { ANIMALS, MODES, TEAM_GAMES, VERSION, BOT_LEVELS } from '../config.js';
+import { ANIMALS, TEAM_GAMES, VERSION, BOT_LEVELS } from '../config.js';
 import { CODE_ALPHABET } from '../net/codes.js';
 import { drawAnimal } from '../animals.js';
 import * as paint from '../games/paint.js';
@@ -84,6 +84,7 @@ const PICTURES = {
   // a lily pad with a slice cut out, for a player who has not arrived
   emptyPad: () => svg('0 0 100 100',
     line('M50 50 L68 15 A39 39 0 1 1 46 11 Z', { class: 'fill-leaf' })),
+  plus: () => svg('0 0 48 48', line('M24 10 V38 M10 24 H38')),
   arrowDown: () => svg('0 0 48 32', line('M6 4 H42 L24 28 Z', { class: 'fill-sun' })),
 };
 
@@ -317,16 +318,40 @@ export function createScreens(root, handlers) {
     const gate = el('div', { class: 'panel gate' },
       el('h2', {}, 'For parents'), question, typedBox, pad);
 
+    // How good the computer player is when someone plays alone: one, two or three stars.
+    const LEVEL_NAMES = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+    const levelButtons = BOT_LEVELS.map((level, i) => {
+      const b = tap('level', `Computer player: ${LEVEL_NAMES[level]}`, () => {
+        if (typeof handlers.onBotLevel === 'function') handlers.onBotLevel(level);
+        showLevel();
+      }, el('span', { class: 'stars', 'aria-hidden': 'true' }, '★'.repeat(i + 1)),
+        el('small', { 'aria-hidden': 'true' }, LEVEL_NAMES[level]));
+      b.setAttribute('role', 'radio');
+      b.dataset.level = level;
+      return b;
+    });
+    function showLevel() {
+      const now = typeof handlers.getBotLevel === 'function' ? handlers.getBotLevel() : 'medium';
+      for (const b of levelButtons) {
+        b.classList.toggle('on', b.dataset.level === now);
+        b.setAttribute('aria-checked', String(b.dataset.level === now));
+      }
+    }
+    const levelBox = el('div', { class: 'limit' },
+      el('h3', {}, 'Computer player, when playing alone'),
+      el('div', { class: 'levels', role: 'radiogroup', 'aria-label': 'Computer player level' }, ...levelButtons));
+
     const inside = el('div', { class: 'panel' },
         el('h2', {}, 'For parents'),
         update, status,
         el('p', { class: 'hint' }, 'Update both devices so they can play together.'),
         limitBox,
+        levelBox,
         tap('round close', 'Close', close, PICTURES.close()));
     const panel = el('div', { class: 'overlay', role: 'dialog', 'aria-label': 'For parents' }, gate, inside);
     panel.hidden = true;
     const gear = tap('round gear', 'For parents', () => {
-      say(`Version ${VERSION}`); showLimit(); ask();
+      say(`Version ${VERSION}`); showLimit(); showLevel(); ask();
       gate.hidden = false; inside.hidden = true; panel.hidden = false;
     }, PICTURES.gear());
     return { gear, panel };
@@ -451,32 +476,20 @@ export function createScreens(root, handlers) {
   function buildLobby() {
     const players = el('div', { class: 'players' });
     const animals = el('div', { class: 'animals' });
-    const modes = el('div', { class: 'modes', role: 'radiogroup', 'aria-label': 'Way to play' });
-    // Playing alone only: how good the computer player is. One, two or three stars.
-    const levels = el('div', { class: 'levels', role: 'radiogroup', 'aria-label': 'Computer player level' });
-    const LEVEL_NAMES = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
-    let bot = null;
     const games = el('div', { class: 'games' });
     let lobby = null, me = 0, shown = '';
 
     // the parents section, behind the gear
     const { gear, panel } = parentsSection();
 
-    // The two mode buttons are made once; fill() only moves the ring and tick.
-    const modeButtons = MODES.map((mode) => {
-      const draw = mode === 'team' ? drawTeam : drawVersus;
-      const b = tap('mode', MODE_LABELS[mode], () => {
-        if (typeof handlers.onMode === 'function') handlers.onMode(mode);
-      }, picture('art', (ctx, w, h) => draw(ctx, w, h, lobby.players)),
-        el('span', { class: 'tick' }, PICTURES.check()));
-      b.setAttribute('role', 'radio');
-      b.dataset.mode = mode;
-      return b;
-    });
-    modes.append(...modeButtons);
+    // The animal choices live in a small panel that opens when the player taps their own animal.
+    const animalPanel = el('div', { class: 'overlay animal-overlay', role: 'dialog', 'aria-label': 'Choose your animal' },
+      el('div', { class: 'panel animal-panel' }, animals));
+    animalPanel.hidden = true;
+    animalPanel.addEventListener('click', (e) => { if (e.target === animalPanel) animalPanel.hidden = true; });
 
     setScreen('lobby', screen('lobby',
-      el('nav', {}, backButton(), gear), players, animals, levels, modes, games), panel);
+      el('nav', {}, backButton(), gear), players, games), animalPanel, panel);
 
     function fillPlayer(p, i) {
       const mine = i === me;
@@ -484,59 +497,53 @@ export function createScreens(root, handlers) {
       const body = p.here
         ? animalPicture(p.animal, { player: i, flip: i === 1 })
         : el('div', { class: 'empty' }, ripples(), PICTURES.emptyPad());
-      return el('div', { class: `player${mine ? ' me' : ''}`, role: 'img', 'aria-label': name },
-        el('div', { class: 'stage' }, el('div', { class: 'spot' },
-          body, mine ? el('div', { class: 'marker' }, PICTURES.arrowDown()) : null)));
+      const spot = el('div', { class: 'spot' },
+        body, mine ? el('div', { class: 'marker' }, PICTURES.arrowDown()) : null);
+      if (!mine) {
+        return el('div', { class: 'player', role: 'img', 'aria-label': name },
+          el('div', { class: 'stage' }, spot));
+      }
+      // My own animal is a button: tapping it opens the animal choices.
+      const b = tap('player me', 'Change my animal', () => { animalPanel.hidden = false; },
+        el('div', { class: 'stage' }, spot));
+      return b;
+    }
+
+    // The crab waits at the end of the row. Tapping it asks it to join in (together mode);
+    // tapping again sends it off (playing against each other).
+    function fillCrab(team) {
+      const b = tap(`player crab-spot${team ? ' on' : ''}`, team ? MODE_LABELS.versus : MODE_LABELS.team, () => {
+        if (typeof handlers.onMode === 'function') handlers.onMode(team ? 'versus' : 'team');
+      }, el('div', { class: 'stage' }, el('div', { class: 'spot' },
+        animalPicture('crab'),
+        el('span', { class: 'crab-mark', 'aria-hidden': 'true' }, team ? PICTURES.check() : PICTURES.plus()))));
+      b.setAttribute('aria-pressed', String(team));
+      return b;
     }
 
     function fill(canPick) {
-      players.replaceChildren(...lobby.players.map(fillPlayer));
+      const team = lobby.mode === 'team';     // anything else means versus
+      players.replaceChildren(...lobby.players.map(fillPlayer), fillCrab(team));
 
       const chosen = lobby.players[me].animal;
       animals.replaceChildren(...ANIMALS.map((id) => {
         const on = id === chosen;
-        const b = tap(`choice${on ? ' on' : ''}`, id, () => handlers.onAnimal(id),
+        const b = tap(`choice${on ? ' on' : ''}`, id, () => { animalPanel.hidden = true; handlers.onAnimal(id); },
           animalPicture(id), on ? el('span', { class: 'tick' }, PICTURES.check()) : null);
         b.setAttribute('aria-pressed', String(on));
         return b;
       }));
 
-      levels.hidden = !bot;
-      levels.replaceChildren(...(bot ? BOT_LEVELS : []).map((level, i) => {
-        const on = level === bot;
-        const b = tap(`level${on ? ' on' : ''}`, `Computer player: ${LEVEL_NAMES[level]}`,
-          () => { if (typeof handlers.onBotLevel === 'function') handlers.onBotLevel(level); },
-          el('span', { class: 'stars', 'aria-hidden': 'true' }, '★'.repeat(i + 1)),
-          el('small', { 'aria-hidden': 'true' }, LEVEL_NAMES[level]));
-        b.setAttribute('role', 'radio');
-        b.setAttribute('aria-checked', String(on));
-        return b;
-      }));
-
-      const team = lobby.mode === 'team';     // anything else means versus
-      for (const b of modeButtons) {
-        const on = b.dataset.mode === (team ? 'team' : 'versus');
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-checked', String(on));
-      }
-
       games.classList.toggle('closed', !canPick);
-      const cards = GAME_CARDS.map((g) => {
-        // In team mode some games cannot be played; the others get the crab joining in.
-        const off = team && !TEAM_GAMES.includes(g.id);
-        let badge = null;
-        if (off) {
-          badge = picture('badge only-versus', (ctx, w, h) => drawVersus(ctx, w, h, lobby.players), true);
-        } else if (team) {
-          badge = picture('badge with-crab', (ctx, w, h) => {
-            drawAnimal(ctx, 'crab', w / 2, h / 2, Math.min(w, h) * 0.48);
-          }, true);
-        }
-        const card = tap(`card${off ? ' off' : ''}`, off ? `${g.label}, versus only` : g.label,
-          () => handlers.onGame(g.id),
+      // With the crab in, only the games it can play are shown, each with a small crab on it.
+      const cards = GAME_CARDS.filter((g) => !team || TEAM_GAMES.includes(g.id)).map((g) => {
+        const badge = team ? picture('badge with-crab', (ctx, w, h) => {
+          drawAnimal(ctx, 'crab', w / 2, h / 2, Math.min(w, h) * 0.48);
+        }, true) : null;
+        const card = tap('card', g.label, () => handlers.onGame(g.id),
           picture('art', (ctx, w, h) => { g.draw(ctx, Math.min(w, h)); }, true),
           el('span', { class: 'name', 'aria-hidden': 'true' }, g.label), badge);
-        card.disabled = !canPick || off;
+        card.disabled = !canPick;
         return card;
       });
       const wait = canPick ? null : el('div', { class: 'friend-wait', role: 'img', 'aria-label': 'Waiting for a friend' },
@@ -545,27 +552,25 @@ export function createScreens(root, handlers) {
     }
 
     lobbyView = {
-      update(nextLobby, nextMe, canPick, nextBot) {
+      update(nextLobby, nextMe, canPick) {
         // Nothing changed? Leave the buttons alone so a tap in progress is not lost.
-        const key = JSON.stringify([nextLobby, nextMe, canPick, nextBot]);
+        const key = JSON.stringify([nextLobby, nextMe, canPick]);
         if (key === shown) return;
         shown = key;
         lobby = nextLobby;
         me = nextMe;
-        bot = BOT_LEVELS.includes(nextBot) ? nextBot : null;
         fill(canPick);
         startPainting();
       },
     };
   }
 
-  // `bot` is the computer player's level when playing alone, otherwise null.
-  function showLobby(lobby, me, canPick, bot = null) {
+  function showLobby(lobby, me, canPick) {
     lastLobby = lobby;
     lastMe = me;
     // The gear and panel stay put between updates, so an open panel survives.
     if (current !== 'lobby') buildLobby();
-    lobbyView.update(lobby, me, canPick, bot);
+    lobbyView.update(lobby, me, canPick);
   }
 
   // ---- playing ----

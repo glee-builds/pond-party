@@ -11,7 +11,7 @@ Each game has an occasional lucky surprise: a golden berry worth three, a rainbo
 
 A switch in the lobby chooses between playing against each other and playing together against a clumsy computer crab (painting and berries).
 
-Playing alone, pick how good the computer player is: one, two or three stars.
+In the game picker, tap your own animal to change it, and tap the crab to have it join in so you play together against it. The parents section sets how good the computer player is when someone plays alone: one, two or three stars.
 
 When two people play against each other, whoever is behind gets a little quiet help, so rounds stay close.
 
