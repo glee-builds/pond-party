@@ -17,6 +17,8 @@ When two people play against each other, whoever is behind gets a little quiet h
 
 In the last two minutes of the day's play time a small sun sinks in the corner of the screen.
 
+The parents section can give the game a different name on a device. That name is saved on the device only.
+
 No sound, no reading needed, no accounts, no ads.
 
 ## Daily play limit

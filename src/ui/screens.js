@@ -340,6 +340,17 @@ export function createScreens(root, handlers) {
         b.setAttribute('aria-checked', String(b.dataset.level === now));
       }
     }
+    // The game's name on this device. It is saved on the device only, so a family can put
+    // any name here without it appearing anywhere else. This is the one place a keyboard is
+    // used, and only a grown-up reaches it.
+    const nameInput = el('input', { class: 'name-input', type: 'text', maxlength: '24', 'aria-label': 'Game name on this device',
+      autocomplete: 'off', autocapitalize: 'words', spellcheck: 'false', placeholder: 'Pond Party' });
+    nameInput.addEventListener('input', () => { if (typeof handlers.onTitle === 'function') handlers.onTitle(nameInput.value); });
+    const showName = () => { nameInput.value = typeof handlers.getTitle === 'function' ? (handlers.getTitle() || '') : ''; };
+    const nameBox = el('div', { class: 'limit' },
+      el('h3', {}, 'Game name on this device'), nameInput,
+      el('p', { class: 'hint' }, 'Shown on the first screen. Saved on this device only.'));
+
     const levelBox = el('div', { class: 'limit' },
       el('h3', {}, 'Computer player, when playing alone'),
       el('div', { class: 'levels', role: 'radiogroup', 'aria-label': 'Computer player level' }, ...levelButtons));
@@ -350,11 +361,12 @@ export function createScreens(root, handlers) {
         el('p', { class: 'hint' }, 'Update both devices so they can play together.'),
         limitBox,
         levelBox,
+        nameBox,
         tap('round close', 'Close', close, PICTURES.close()));
     const panel = el('div', { class: 'overlay', role: 'dialog', 'aria-label': 'For parents' }, gate, inside);
     panel.hidden = true;
     const gear = tap('round gear', 'For parents', () => {
-      say(`Version ${VERSION}`); showLimit(); showLevel(); ask();
+      say(`Version ${VERSION}`); showLimit(); showLevel(); showName(); ask();
       gate.hidden = false; inside.hidden = true; panel.hidden = false;
     }, PICTURES.gear());
     return { gear, panel };
@@ -380,6 +392,9 @@ export function createScreens(root, handlers) {
 
   // ---- home ----
 
+  // The name shown on the first screen. A parent can change it on this device.
+  const gameTitle = () => (typeof handlers.getTitle === 'function' && handlers.getTitle()) || 'Pond Party';
+
   function showHome() {
     picks = [];
     const solo = el('span', { class: 'solo-pic' }, animalPicture('frog'));
@@ -388,7 +403,7 @@ export function createScreens(root, handlers) {
       el('nav', {}, el('span', {}), parents.gear),
       el('header', {},
         el('img', { src: ICON_URL, alt: '', class: 'logo', draggable: 'false' }),
-        el('h1', {}, 'Pond Party')),
+        el('h1', {}, gameTitle())),
       el('div', { class: 'home-main' },
         tap('pad big', 'Make a room', () => handlers.onHost(), PICTURES.makeRoom(), el('small', {}, 'Make a room')),
         tap('pad big', 'Join a room', () => handlers.onJoin(), PICTURES.joinRoom(), el('small', {}, 'Join a room'))),

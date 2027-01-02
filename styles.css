@@ -714,3 +714,21 @@ button.player:active .spot { transform: scale(0.95); }
 .gate-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
 .gate-key { min-height: 52px; border-radius: 14px; background: #e8f5fc; color: #12384a; font-weight: 800; font-size: 24px; box-shadow: 0 3px 0 rgb(0 0 0 / 0.15); }
 .gate-key:active { transform: translateY(2px); box-shadow: 0 1px 0 rgb(0 0 0 / 0.15); }
+
+/* the game-name box in the parents section: the one text field in the game */
+.name-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 2px solid #12384a;
+  border-radius: 12px;
+  background: #fff;
+  color: #12384a;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  text-align: center;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
+}
