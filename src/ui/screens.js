@@ -608,5 +608,8 @@ export function createScreens(root, handlers) {
     startPainting();
   }
 
-  return { showDone, showHome, showHosting, showJoin, showLobby, showPlaying, showNotice };
+  // Is the parents section open right now? (The daily limit waits for it to close.)
+  const parentsOpen = () => !!root.querySelector('.overlay[aria-label="For parents"]:not([hidden])');
+
+  return { showDone, showHome, showHosting, showJoin, showLobby, showPlaying, showNotice, parentsOpen };
 }

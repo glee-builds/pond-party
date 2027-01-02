@@ -3,9 +3,9 @@
 // A limit record is { minutes, day, used, extra }:
 //   minutes  the daily limit a parent chose, or 0 for no limit
 //   day      the day `used` and `extra` belong to, as 'YYYY-MM-DD' in the device's own time
-//   used     seconds played in rounds that day
+//   used     seconds the game was open and in use that day
 //   extra    seconds of extra time a parent has added that day
-// Only time inside a round counts, not time in the menus. The limit is kept on this device
+// Rounds, score screens and time spent using the menus all count. The limit is kept on this device
 // only; the game has no accounts, so two devices each keep their own count.
 
 export const LIMIT_CHOICES = [0, 10, 15, 20, 30, 45]; // minutes; 0 means no limit
