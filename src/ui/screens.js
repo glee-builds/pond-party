@@ -245,7 +245,7 @@ export function createScreens(root, handlers) {
 
   // ---- for parents ----
 
-  // The parents section: a panel behind the gear. Tapping the gear asks a times-table question
+  // The parents section: a panel behind the gear. Tapping the gear asks a two-step sum
   // on a number pad, so a young player cannot open it. (An earlier version needed a two-second
   // hold, which did not work reliably on a phone.) It holds the update button, the daily limit
   // (the old "go easy" switch is gone: quiet catch-up help replaced it).
@@ -296,10 +296,13 @@ export function createScreens(root, handlers) {
     const typedBox = el('p', { class: 'gate-typed', role: 'status', 'aria-label': 'Your answer' });
     const showTyped = () => { typedBox.textContent = typed || '\u00a0'; };
     function ask() {
-      const a = 6 + Math.floor(Math.random() * 4), b = 6 + Math.floor(Math.random() * 4);
-      answer = a * b;
+      // Two steps with a two-digit number, such as 14 × 7 + 38: too many possible answers to
+      // learn by heart or to guess, and still quick for a grown-up.
+      const pick = (low, high) => low + Math.floor(Math.random() * (high - low + 1));
+      const a = pick(12, 19), b = pick(6, 9), c = pick(13, 49);
+      answer = a * b + c;
       typed = '';
-      question.textContent = `${a} × ${b} = ?`;
+      question.textContent = `${a} × ${b} + ${c} = ?`;
       showTyped();
     }
     function press(digit) {

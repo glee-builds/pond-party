@@ -21,11 +21,11 @@ No sound, no reading needed, no accounts, no ads.
 
 ## Daily play limit
 
-Each device stops offering games after 20 minutes a day and shows an "all done for today" screen. Tap the gear and answer the times-table question to open the parents section, where the limit can be changed, switched off, or extended by ten minutes for today. All the time the game is open and in use counts: rounds, score screens, and the menus while someone is touching them.
+Each device stops offering games after 20 minutes a day and shows an "all done for today" screen. Tap the gear and answer the sum to open the parents section, where the limit can be changed, switched off, or extended by ten minutes for today. All the time the game is open and in use counts: rounds, score screens, and the menus while someone is touching them.
 
 ## Getting the newest version
 
-Tap the gear on the first screen, answer the times-table question, then tap **Update the game**. Do this on both devices.
+Tap the gear on the first screen, answer the sum, then tap **Update the game**. Do this on both devices.
 
 ## Run it on your computer
 

@@ -22,7 +22,7 @@ export const TEAM_GAMES = ['paint', 'berry'];
 
 // The version shown in the parents section. Raise it by one in every change to the app, so the
 // update button can tell a newer copy from the one that is running.
-export const VERSION = 14;
+export const VERSION = 15;
 
 // Every file the app loads. The update button fetches each one fresh before reloading.
 // `tools/test.sh` checks this list against the files on disk.
