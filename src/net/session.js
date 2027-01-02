@@ -2,9 +2,10 @@
 // The host device runs the game; the guest sends its finger position and shows what the host sends back.
 //
 // Messages (plain JSON, kind in `t`):
-//   guest -> host   hello {tag, v, animal, easy}   profile {animal, easy}   mode {mode}   pick {game}   input {i}   bye
+//   guest -> host   hello {tag, v, animal, easy}   profile {animal, easy}   mode {mode}   pick {game}   input {i}
+//                   back (please end this round and go to the game picker)   bye (I am leaving the room)
 //   host -> guest   welcome {lobby}   nope {}   lobby {lobby}   start {game, seed, players, team}
-//                   snap {s}   end {winner}   toLobby {}
+//                   snap {s}   end {winner}   toLobby {}   over {} (the host chose to close the room)
 // `lobby` is { mode, players: [{ animal, easy, here }, { animal, easy, here }] }. Player 0 is the host.
 // `mode` is 'versus' (against each other) or 'team' (together against the crab; only TEAM_GAMES).
 //
@@ -21,7 +22,10 @@ import { GAME_TAG, PROTOCOL, ANIMALS, GAMES, MODES, TEAM_GAMES } from '../config
 import { makeRoomCode, validCode } from './codes.js';
 import { openHost, openGuest } from './relay.js';
 
-const REJOIN_TRIES = 8;
+// The room outlives a dropped connection: a phone that locks or switches apps loses its link
+// for a moment. Each side keeps trying the same room for about a minute and a half before
+// giving up. Only a player choosing to leave ends the room for that player.
+const REJOIN_TRIES = 36;
 const REJOIN_GAP_MS = 2500;
 
 const cleanAnimal = (a, fallback) => (ANIMALS.includes(a) ? a : fallback);
@@ -69,26 +73,39 @@ export function createSession({ relayUrl, profile = {}, net = { openHost, openGu
   }
 
   // ---- host ----
-  async function host() {
+  // `again` is a room code to open again (after the app was closed and reopened); without it
+  // a new code is made.
+  async function host(again) {
     closed = false;
-    let lastErr;
-    for (let tries = 0; tries < 5; tries++) {
-      const code = makeRoomCode();
-      try { link = await net.openHost(relayUrl, code); s.code = code; break; } catch (err) {
+    let lastErr, conn = null;
+    const reuse = validCode(again);
+    for (let tries = 0; tries < 5 && !conn; tries++) {
+      const code = reuse ? again : makeRoomCode();
+      try { conn = await net.openHost(relayUrl, code); s.code = code; } catch (err) {
         lastErr = err;
         if (err.code !== 'taken') throw err;
+        // Our own old link to this room may take a moment to go away.
+        if (reuse) await new Promise((r) => setTimeout(r, REJOIN_GAP_MS));
       }
     }
-    if (!link) throw lastErr;
+    if (!conn) throw lastErr;
     s.role = 'host'; s.me = 0;
+    wireHost(conn);
+    emit('lobby', lobbyCopy());
+    return s.code;
+  }
+
+  function guestGone() {
+    guestId = null;
+    s.lobby.players[1].here = false;
+    if (s.playing) { s.playing = false; emit('toLobby'); }
+    tellLobby();
+  }
+
+  function wireHost(conn) {
+    link = conn;
     link.onJoin(() => {}); // we wait for the guest's hello before counting it
-    link.onLeave((id) => {
-      if (id !== guestId) return;
-      guestId = null;
-      s.lobby.players[1].here = false;
-      if (s.playing) { s.playing = false; emit('toLobby'); }
-      tellLobby();
-    });
+    link.onLeave((id) => { if (id === guestId) guestGone(); });
     link.onMessage((id, m) => {
       if (!isObj(m)) return;
       if (m.t === 'hello') {
@@ -111,15 +128,25 @@ export function createSession({ relayUrl, profile = {}, net = { openHost, openGu
         if (!s.playing && allowed(m.game)) emit('pick', m.game);
       } else if (m.t === 'input') {
         if (s.playing) emit('input', m.i);
+      } else if (m.t === 'back') {
+        // The guest's exit button during a round: back to the game picker, still in the room.
+        if (s.playing) { s.playing = false; link.send(id, { t: 'toLobby' }); emit('toLobby'); }
       } else if (m.t === 'bye') {
-        guestId = null; s.lobby.players[1].here = false;
-        if (s.playing) { s.playing = false; emit('toLobby'); }
-        tellLobby();
+        guestGone();
       }
     });
-    link.onClose(() => finish('lost'));
-    emit('lobby', lobbyCopy());
-    return s.code;
+    link.onClose(() => { link = null; rehost(); });
+  }
+
+  // The host's link dropped without the host choosing to leave: open the same room again.
+  async function rehost() {
+    guestGone();
+    for (let i = 0; i < REJOIN_TRIES && !closed; i++) {
+      await new Promise((r) => setTimeout(r, REJOIN_GAP_MS));
+      if (closed) return;
+      try { wireHost(await net.openHost(relayUrl, s.code)); emit('lobby', lobbyCopy()); return; } catch (err) { /* try again */ }
+    }
+    finish('lost');
   }
 
   // ---- guest ----
@@ -133,6 +160,8 @@ export function createSession({ relayUrl, profile = {}, net = { openHost, openGu
         }
       } else if (m.t === 'nope') {
         finish('lost');
+      } else if (m.t === 'over') {
+        finish('hostleft');   // the host chose to close the room
       } else if (m.t === 'start') {
         if (GAMES.includes(m.game) && Array.isArray(m.players)) { s.playing = true; emit('start', { game: m.game, seed: m.seed >>> 0, players: m.players, team: m.team === true }); }
       } else if (m.t === 'snap') {
@@ -143,22 +172,21 @@ export function createSession({ relayUrl, profile = {}, net = { openHost, openGu
         s.playing = false; emit('toLobby');
       }
     });
-    conn.onClose((final) => {
-      link = null;
-      if (final) return finish('hostleft');
-      rejoin();
-    });
+    // Any close that was not announced with 'over' is treated as a dropped link, even when
+    // the relay says the host went away: the host's device may be opening the room again.
+    conn.onClose(() => { link = null; rejoin(); });
     conn.send({ t: 'hello', tag: GAME_TAG, v: PROTOCOL, animal: me.animal, easy: me.easy });
   }
 
-  // A dropped guest tries the same room again for about 20 seconds.
+  // A dropped guest keeps trying the same room. "Not found" can just mean the host's device
+  // is still on its way back, so only a full room stops the tries early.
   async function rejoin() {
     if (s.playing) { s.playing = false; emit('toLobby'); }
     for (let i = 0; i < REJOIN_TRIES && !closed; i++) {
       await new Promise((r) => setTimeout(r, REJOIN_GAP_MS));
       if (closed) return;
       try { wireGuest(await net.openGuest(relayUrl, s.code)); return; } catch (err) {
-        if (err.code === 'notfound' || err.code === 'full') break;
+        if (err.code === 'full') break;
       }
     }
     finish('lost');
@@ -232,8 +260,12 @@ export function createSession({ relayUrl, profile = {}, net = { openHost, openGu
     // GUEST: my finger position, in the game's own units.
     sendInput(input) { if (s.role === 'guest' && link && s.playing) link.send({ t: 'input', i: input }); },
 
+    // GUEST, during a round: ask the host to end it and go back to the game picker.
+    askLobby() { if (s.role === 'guest' && link && s.playing) link.send({ t: 'back' }); },
+
     leave() {
       if (s.role === 'guest' && link) link.send({ t: 'bye' });
+      if (s.role === 'host' && link && guestId) link.send(guestId, { t: 'over' });
       finish('left');
     },
   };

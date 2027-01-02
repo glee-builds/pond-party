@@ -129,6 +129,52 @@ const screens = createScreens(document.getElementById('ui'), {
   onBack: goBack,
 });
 
+// ---- the room this device is in, remembered so a closed and reopened app returns to it ----
+// A phone often reloads a home-screen app after it has been in the background. Players stay in
+// the room they joined until one of them chooses to leave, so the room is saved here and opened
+// again on the next start. It is forgotten after a few hours.
+const ROOM_KEY = 'pond-party-room';
+const ROOM_HOURS = 3;
+function rememberRoom(role, code) { try { localStorage.setItem(ROOM_KEY, JSON.stringify({ role, code, at: Date.now() })); } catch { /* fine */ } }
+function forgetRoom() { try { localStorage.removeItem(ROOM_KEY); } catch { /* fine */ } }
+function savedRoom() {
+  try {
+    const r = JSON.parse(localStorage.getItem(ROOM_KEY) || 'null');
+    const fresh = r && typeof r.code === 'string' && (r.role === 'host' || r.role === 'guest')
+      && Date.now() - r.at >= 0 && Date.now() - r.at < ROOM_HOURS * 3600 * 1000;
+    return fresh ? r : null;
+  } catch { return null; }
+}
+
+// On start: go back to the room this device was in, if there is one. The other device may be
+// a little behind, so a guest tries for about half a minute. The back button cancels.
+let resuming = null;
+async function resumeRoom(room) {
+  if (room.role === 'host') { startHosting(room.code, true); return; }
+  const mine = resuming = {};
+  phase = 'join';
+  screens.showJoin({ busy: true });
+  for (let i = 0; i < 12; i++) {
+    const s = newSession();
+    try {
+      await s.join(room.code);
+      if (resuming !== mine) { if (session === s) { session = null; s.leave(); } return; }
+      resuming = null;
+      rememberRoom('guest', room.code);
+      return;
+    } catch (err) {
+      if (resuming !== mine) return;
+      session = null;
+      if (err && err.code === 'full') break;
+    }
+    await new Promise((r) => setTimeout(r, 2500));
+    if (resuming !== mine) return;
+  }
+  resuming = null;
+  forgetRoom();
+  goHome();
+}
+
 function goHome() {
   game = null; state = null; dance = null;
   if (playIsOver()) { phase = 'done'; screens.showDone(); return; }
@@ -137,8 +183,14 @@ function goHome() {
 }
 
 function goBack() {
-  // The host's exit button during a round goes back to the game picker, not out of the room.
-  if ((phase === 'play' || phase === 'dance') && session && session.role !== 'guest') { session.toLobby(); return; }
+  // The exit button during a round goes back to the game picker, not out of the room. The host
+  // does it directly; a guest asks the host.
+  if ((phase === 'play' || phase === 'dance') && session) {
+    if (session.role === 'guest') session.askLobby(); else session.toLobby();
+    return;
+  }
+  forgetRoom();   // leaving by choice: do not come back to this room
+  resuming = null;
   const old = session; session = null;
   if (old) old.leave();
   goHome();
@@ -184,27 +236,33 @@ function newSession() {
     game = null; state = null; dance = null;
     saveLimit();
     // Out of time for today: leave the room after the round and show the "all done" screen.
-    if (playIsOver()) { session = null; s.leave(); goHome(); return; }
+    if (playIsOver()) { session = null; forgetRoom(); s.leave(); goHome(); return; }
     renderLobby();
   }));
   s.on('closed', mine((reason) => {
     session = null; game = null; state = null; dance = null;
     if (reason === 'left') return;
+    forgetRoom();   // the other player closed the room, or it could not be reached for a long while
     phase = 'notice';
     screens.showNotice(reason === 'hostleft' ? 'hostleft' : 'lost');
   }));
   return s;
 }
 
-async function startHosting() {
+// `again` is a saved room code to open again; `quiet` means a failure just shows the first screen.
+async function startHosting(again, quiet) {
   const s = newSession();
   phase = 'hosting';
   try {
-    await s.host();
-    if (session === s) renderLobby();
+    const code = await s.host(typeof again === 'string' ? again : undefined);
+    if (session !== s) return;
+    rememberRoom('host', code);
+    renderLobby();
   } catch {
     if (session !== s) return;
-    session = null; phase = 'notice';
+    session = null; forgetRoom();
+    if (quiet === true) { goHome(); return; }
+    phase = 'notice';
     screens.showNotice('unreachable');
   }
 }
@@ -214,6 +272,7 @@ async function joinRoom(code) {
   screens.showJoin({ busy: true });
   try {
     await s.join(code); // the lobby screen appears when the host's welcome arrives
+    if (session === s) rememberRoom('guest', code);
   } catch (err) {
     if (session !== s) return;
     session = null;
@@ -437,4 +496,8 @@ function drawSunset() {
 }
 
 goHome();
+{
+  const room = savedRoom();
+  if (room && phase === 'home') resumeRoom(room);
+}
 requestAnimationFrame(frame);

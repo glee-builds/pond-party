@@ -168,3 +168,7 @@ In versus rounds of Splash Paint, Berry Gobble and Lily Pad Hockey the side that
 ## The game picker
 
 The lobby screen has three parts: the row of characters (both players and the crab), the game cards, and the corner buttons. The player's own animal is a button that opens the animal choices in a small panel. The crab is a button that switches `mode` between `'versus'` and `'team'`. In team mode only `TEAM_GAMES` cards are drawn. The computer player's level is set in the parents section (`getBotLevel`, `onBotLevel`).
+
+## Staying in the room
+
+A room ends for a player only when that player uses the back button on the picker, when the other player does (the host sends `over`, the guest sends `bye`), or when the daily limit runs out. Everything else is treated as a dropped link: the guest keeps trying to join the same code and the host keeps trying to open it again (`rejoin` and `rehost` in `session.js`, about 90 seconds). `main.js` saves `{ role, code, at }` under `pond-party-room` and `resumeRoom()` goes back to that room on start if it is under three hours old. During a round the exit button returns both devices to the picker: the host calls `toLobby()`, a guest sends `back`.
