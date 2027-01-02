@@ -139,7 +139,7 @@ Each game exports `finalScores(state)`, returning `{ players: [a, b], crab: numb
 
 ## Parents section and updating
 
-Tapping the gear on the home screen or in the lobby asks a two-step sum on a number pad. A right answer opens the parents section: the update button, the version, and the go-easy switch. `updateApp` in `main.js` fetches `src/config.js` without the cache, reads `VERSION`, and if it is higher than the running one fetches every file in `APP_FILES` with `cache: 'reload'` and reloads the page.
+Tapping the gear on the home screen or in the lobby asks a short math question on a number pad. A right answer opens the parents section: the update button, the version, and the go-easy switch. `updateApp` in `main.js` fetches `src/config.js` without the cache, reads `VERSION`, and if it is higher than the running one fetches every file in `APP_FILES` with `cache: 'reload'` and reloads the page.
 
 ## Daily play limit
 
