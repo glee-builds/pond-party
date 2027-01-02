@@ -85,7 +85,7 @@ async function updateApp(say) {
 }
 
 // ---- the daily time limit (rules in limit.js) ----
-// Kept on this device only. Time counts while a round is being played. When the limit is
+// Kept on this device only. Time counts while the game is open and in use. When the limit is
 // reached the round in progress is finished, then the "all done for today" screen replaces
 // the menus until tomorrow, or until a parent adds time in the parents section.
 const LIMIT_KEY = 'pond-party-limit';
@@ -100,6 +100,32 @@ function saveLimit() { limitSaved = 0; try { localStorage.setItem(LIMIT_KEY, JSO
 // A new day starts a new count.
 function newDayCheck() { if (limit.day !== dayKey(new Date())) { limit = cleanLimit(limit, dayKey(new Date())); saveLimit(); } }
 const playIsOver = () => { newDayCheck(); return isOver(limit); };
+
+// What counts toward the limit: all the time the game is open and in use, not only the time
+// inside a round. That is rounds, the score screen, and the menus while someone is touching
+// them. A device left lying open on a menu stops counting a minute after the last touch.
+const IDLE_MS = 60000;
+let lastTouch = -Infinity;
+document.addEventListener('pointerdown', () => { lastTouch = performance.now(); }, true);
+function countTime(dt, now) {
+  if (phase === 'done' || document.hidden) return;
+  const inRound = phase === 'play' || phase === 'dance';
+  if (!inRound && now - lastTouch > IDLE_MS) return;
+  const wasOver = isOver(limit);
+  addPlay(limit, dt);
+  limitSaved += dt;
+  if (limitSaved > 5) saveLimit();
+  // Time ran out while on a menu: show "all done for today" now. A round in progress is
+  // always finished first; the check after the round takes care of that.
+  if (!inRound && !wasOver && playIsOver()) {
+    saveLimit();
+    if (screens.parentsOpen && screens.parentsOpen()) return; // wait until the parent closes it
+    const old = session; session = null;
+    forgetRoom(); resuming = null;
+    if (old) old.leave();
+    goHome();
+  }
+}
 
 const botLevel = () => (BOT_LEVELS.includes(profile.bot) ? profile.bot : 'medium');
 
@@ -119,7 +145,10 @@ const screens = createScreens(document.getElementById('ui'), {
   onMoreTime() { newDayCheck(); addExtra(limit); saveLimit(); },
   // Changes to the limit take effect when the parents section is closed, so the screen
   // underneath is not swapped away while a parent is still using it.
-  onParentsClosed() { if ((phase === 'home' && playIsOver()) || (phase === 'done' && !playIsOver())) goHome(); },
+  onParentsClosed() {
+    if (phase === 'done') { if (!playIsOver()) goHome(); return; }
+    if (phase !== 'play' && phase !== 'dance' && playIsOver()) { const old = session; session = null; forgetRoom(); if (old) old.leave(); goHome(); }
+  },
   onUpdate: updateApp,
   // How good the computer player is in "play alone". Saved on this device.
   getBotLevel() { return botLevel(); },
@@ -439,9 +468,8 @@ function frame(now) {
       session.sendInput(localInput);
     }
     if (phase === 'play') { game.draw(ctx, W, H, state, session.me, roundTime, localInput); drawSunset(); }
-    // Count this play time toward the daily limit, saving every few seconds.
-    if (phase === 'play') { addPlay(limit, dt); limitSaved += dt; if (limitSaved > 5) saveLimit(); }
   }
+  countTime(dt, now);
   if (phase === 'dance' && dance) {
     dance.t += dt;
     drawDance(time);

@@ -143,7 +143,7 @@ Tapping the gear on the home screen or in the lobby asks a times-table question 
 
 ## Daily play limit
 
-Rules are in `src/limit.js` (pure, tested in `tests/limit.test.js`). `main.js` keeps the record in `localStorage` under `pond-party-limit`, adds play time each frame while a round is running, and checks the limit whenever the player would return to the menus: `goHome()` shows `screens.showDone()` instead of the home screen, and after a round the device leaves its room. The parents section reads and changes the limit through the handlers `getLimit()`, `onLimit(minutes)`, `onMoreTime()` and `onParentsClosed()`.
+Rules are in `src/limit.js` (pure, tested in `tests/limit.test.js`). `main.js` keeps the record in `localStorage` under `pond-party-limit`, adds time each frame while the game is in use (`countTime`: rounds, the tally, and menus within a minute of the last touch), and checks the limit whenever the player would return to the menus: `goHome()` shows `screens.showDone()` instead of the home screen, and after a round the device leaves its room. The parents section reads and changes the limit through the handlers `getLimit()`, `onLimit(minutes)`, `onMoreTime()` and `onParentsClosed()`.
 
 ## Computer player levels
 
