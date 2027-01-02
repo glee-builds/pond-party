@@ -1,7 +1,9 @@
 // The daily time limit. Pure rules: no DOM, no clock of its own, so they can be tested.
 //
-// A limit record is { minutes, day, used, extra }:
-//   minutes  the daily limit a parent chose, or 0 for no limit
+// A limit record is { minutes, chosen, day, used, extra }:
+//   minutes  the daily limit, or 0 for no limit
+//   chosen   true once a parent has picked the limit; until then the default applies, so a
+//            change to the default reaches devices that never picked one
 //   day      the day `used` and `extra` belong to, as 'YYYY-MM-DD' in the device's own time
 //   used     seconds the game was open and in use that day
 //   extra    seconds of extra time a parent has added that day
@@ -9,7 +11,7 @@
 // only; the game has no accounts, so two devices each keep their own count.
 
 export const LIMIT_CHOICES = [0, 10, 15, 20, 30, 45]; // minutes; 0 means no limit
-export const DEFAULT_MINUTES = 20;
+export const DEFAULT_MINUTES = 15;
 export const EXTRA_MINUTES = 10; // what the "more time today" button adds
 
 // The day a Date falls on, in the device's own time zone, so a new day starts at midnight there.
@@ -23,9 +25,10 @@ const seconds = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 // Turns whatever was saved (or nothing) into a good record for `today`. A new day starts at zero.
 export function cleanLimit(saved, today) {
   const s = saved && typeof saved === 'object' ? saved : {};
-  const minutes = LIMIT_CHOICES.includes(s.minutes) ? s.minutes : DEFAULT_MINUTES;
-  if (s.day !== today) return { minutes, day: today, used: 0, extra: 0 };
-  return { minutes, day: today, used: seconds(s.used), extra: seconds(s.extra) };
+  const chosen = s.chosen === true && LIMIT_CHOICES.includes(s.minutes);
+  const minutes = chosen ? s.minutes : DEFAULT_MINUTES;
+  if (s.day !== today) return { minutes, chosen, day: today, used: 0, extra: 0 };
+  return { minutes, chosen, day: today, used: seconds(s.used), extra: seconds(s.extra) };
 }
 
 // Seconds of play left today, or Infinity when there is no limit.
@@ -43,7 +46,7 @@ export function addPlay(limit, dt) {
 }
 
 export function setMinutes(limit, minutes) {
-  if (LIMIT_CHOICES.includes(minutes)) limit.minutes = minutes;
+  if (LIMIT_CHOICES.includes(minutes)) { limit.minutes = minutes; limit.chosen = true; }
 }
 
 // A parent adds more time for today. It is measured from now: if the limit ran out a while
