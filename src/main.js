@@ -19,11 +19,16 @@ const SAVE_KEY = 'pond-party-profile';
 function loadProfile() {
   try {
     const p = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
-    return { animal: ANIMALS.includes(p.animal) ? p.animal : 'frog', easy: p.easy === true, bot: p.bot };
+    return { animal: ANIMALS.includes(p.animal) ? p.animal : 'frog', easy: p.easy === true, bot: p.bot, title: p.title };
   } catch { return { animal: 'frog', easy: false }; }
 }
 function saveProfile() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(profile)); } catch { /* private mode: fine */ } }
 const profile = loadProfile();
+// A name a parent typed for the game on this device: plain text, trimmed, at most 24 characters.
+function cleanTitle(text) { return typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, 24) : ''; }
+function showTitle() { document.title = cleanTitle(profile.title) || 'Pond Party'; }
+let titleChanged = false;
+showTitle();
 
 // ---- canvas ----
 const canvas = document.getElementById('game');
@@ -136,6 +141,9 @@ const screens = createScreens(document.getElementById('ui'), {
   onSolo() { newSession(); session.solo(); },
   onAnimal(id) { profile.animal = id; saveProfile(); if (session) session.setProfile({ animal: id }); },
   getAnimal() { return profile.animal; },
+  // The game's name on this device (empty means the usual name). Never sent anywhere.
+  getTitle() { return cleanTitle(profile.title); },
+  onTitle(text) { profile.title = cleanTitle(text); saveProfile(); showTitle(); titleChanged = true; },
   // What the parents section shows about the daily limit.
   getLimit() {
     newDayCheck();
@@ -146,6 +154,8 @@ const screens = createScreens(document.getElementById('ui'), {
   // Changes to the limit take effect when the parents section is closed, so the screen
   // underneath is not swapped away while a parent is still using it.
   onParentsClosed() {
+    // Show a new game name on the first screen straight away.
+    if (titleChanged) { titleChanged = false; if (phase === 'home') goHome(); }
     if (phase === 'done') { if (!playIsOver()) goHome(); return; }
     if (phase !== 'play' && phase !== 'dance' && playIsOver()) { const old = session; session = null; forgetRoom(); if (old) old.leave(); goHome(); }
   },

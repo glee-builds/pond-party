@@ -11,7 +11,7 @@ Shared rules for all coding projects are in `../CLAUDE.md`, and they apply here.
 - **Code:** plain HTML, CSS, and JavaScript ES modules. No framework, no build step, no dependencies.
 - **Repo:** public. Nothing in it, or in commits and pull requests, describes a family member. Write "the player".
 - **Hosting:** GitHub Pages from `main`.
-- **Data:** only the chosen animal, the computer player's level, the daily play limit with today's play time, and the code of the room this device is in (forgotten after three hours or on leaving), in `localStorage`.
+- **Data:** only the chosen animal, a game name a parent may type for this device, the computer player's level, the daily play limit with today's play time, and the code of the room this device is in (forgotten after three hours or on leaving), in `localStorage`.
 - **Network:** one allowed outside connection, the room relay in `src/config.js`. No analytics, fonts, CDNs or other requests.
 - **Testing:** `tests/*.test.js` use `tests/harness.js`. Run all with `sh tools/test.sh` (uses Node if present, else macOS `jsc`).
 - **No sound.**

@@ -245,7 +245,7 @@ export function createScreens(root, handlers) {
 
   // ---- for parents ----
 
-  // The parents section: a panel behind the gear. Tapping the gear asks a times-table question
+  // The parents section: a panel behind the gear. Tapping the gear asks a short math question
   // on a number pad, so a young player cannot open it. (An earlier version needed a two-second
   // hold, which did not work reliably on a phone.) It holds the update button, the daily limit
   // (the old "go easy" switch is gone: quiet catch-up help replaced it).
@@ -296,10 +296,28 @@ export function createScreens(root, handlers) {
     const typedBox = el('p', { class: 'gate-typed', role: 'status', 'aria-label': 'Your answer' });
     const showTyped = () => { typedBox.textContent = typed || '\u00a0'; };
     function ask() {
-      const a = 6 + Math.floor(Math.random() * 4), b = 6 + Math.floor(Math.random() * 4);
-      answer = a * b;
+      // Quick for a grown-up who has done some higher math, and not something a young player
+      // can work out or guess: a square root plus a power, a small equation to solve, or a
+      // percentage. Every answer has two digits.
+      const pick = (low, high) => low + Math.floor(Math.random() * (high - low + 1));
+      const kind = pick(0, 2);
+      let text;
+      if (kind === 0) {
+        const root = pick(11, 15), power = pick(3, 6);            // √169 + 2⁵
+        answer = root + 2 ** power;
+        text = `√${root * root} + 2${'⁰¹²³⁴⁵⁶'[power]} = ?`;
+      } else if (kind === 1) {
+        const x = pick(11, 19), a = pick(3, 6), b = pick(4, 15);   // 4x − 7 = 53
+        answer = x;
+        text = `${a}x − ${b} = ${a * x - b},  x = ?`;
+      } else {
+        const [percent, step] = [[25, 4], [20, 5], [75, 4], [40, 5]][pick(0, 3)];
+        const whole = step * pick(10, 24);                         // 25% of 64
+        answer = (whole * percent) / 100;
+        if (answer < 10 || answer > 99) { answer = 15; text = '25% of 60 = ?'; } else text = `${percent}% of ${whole} = ?`;
+      }
       typed = '';
-      question.textContent = `${a} × ${b} = ?`;
+      question.textContent = text;
       showTyped();
     }
     function press(digit) {
@@ -337,6 +355,17 @@ export function createScreens(root, handlers) {
         b.setAttribute('aria-checked', String(b.dataset.level === now));
       }
     }
+    // The game's name on this device. It is saved on the device only, so a family can put
+    // any name here without it appearing anywhere else. This is the one place a keyboard is
+    // used, and only a grown-up reaches it.
+    const nameInput = el('input', { class: 'name-input', type: 'text', maxlength: '24', 'aria-label': 'Game name on this device',
+      autocomplete: 'off', autocapitalize: 'words', spellcheck: 'false', placeholder: 'Pond Party' });
+    nameInput.addEventListener('input', () => { if (typeof handlers.onTitle === 'function') handlers.onTitle(nameInput.value); });
+    const showName = () => { nameInput.value = typeof handlers.getTitle === 'function' ? (handlers.getTitle() || '') : ''; };
+    const nameBox = el('div', { class: 'limit' },
+      el('h3', {}, 'Game name on this device'), nameInput,
+      el('p', { class: 'hint' }, 'Shown on the first screen. Saved on this device only.'));
+
     const levelBox = el('div', { class: 'limit' },
       el('h3', {}, 'Computer player, when playing alone'),
       el('div', { class: 'levels', role: 'radiogroup', 'aria-label': 'Computer player level' }, ...levelButtons));
@@ -347,11 +376,12 @@ export function createScreens(root, handlers) {
         el('p', { class: 'hint' }, 'Update both devices so they can play together.'),
         limitBox,
         levelBox,
+        nameBox,
         tap('round close', 'Close', close, PICTURES.close()));
     const panel = el('div', { class: 'overlay', role: 'dialog', 'aria-label': 'For parents' }, gate, inside);
     panel.hidden = true;
     const gear = tap('round gear', 'For parents', () => {
-      say(`Version ${VERSION}`); showLimit(); showLevel(); ask();
+      say(`Version ${VERSION}`); showLimit(); showLevel(); showName(); ask();
       gate.hidden = false; inside.hidden = true; panel.hidden = false;
     }, PICTURES.gear());
     return { gear, panel };
@@ -377,6 +407,9 @@ export function createScreens(root, handlers) {
 
   // ---- home ----
 
+  // The name shown on the first screen. A parent can change it on this device.
+  const gameTitle = () => (typeof handlers.getTitle === 'function' && handlers.getTitle()) || 'Pond Party';
+
   function showHome() {
     picks = [];
     const solo = el('span', { class: 'solo-pic' }, animalPicture('frog'));
@@ -385,7 +418,7 @@ export function createScreens(root, handlers) {
       el('nav', {}, el('span', {}), parents.gear),
       el('header', {},
         el('img', { src: ICON_URL, alt: '', class: 'logo', draggable: 'false' }),
-        el('h1', {}, 'Pond Party')),
+        el('h1', {}, gameTitle())),
       el('div', { class: 'home-main' },
         tap('pad big', 'Make a room', () => handlers.onHost(), PICTURES.makeRoom(), el('small', {}, 'Make a room')),
         tap('pad big', 'Join a room', () => handlers.onJoin(), PICTURES.joinRoom(), el('small', {}, 'Join a room'))),
