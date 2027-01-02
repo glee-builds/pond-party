@@ -86,6 +86,27 @@ async function run() {
   solo.on('start', (m) => { soloStart = m; });
   solo.solo(); solo.pickGame('paint');
   test('solo starts with a computer player', () => { assert.equal(soloStart.game, 'paint'); assert(solo.lobby.players[1].bot); });
+
+  // The guest's exit button during a round: both go back to the picker and stay in the room.
+  host.pickGame('berry');
+  const wasPlaying = host.playing && guest.playing;
+  guest.askLobby();
+  test('a guest can ask to go back to the picker without leaving the room', () => {
+    assert(wasPlaying);
+    assert.equal(host.playing, false); assert.equal(guest.playing, false);
+    assert.equal(host.lobby.players[1].here, true);
+  });
+
+  // Opening a saved room again uses the same code.
+  const again = createSession({ relayUrl: 'x', net: fakeNet(), profile: { animal: 'frog' } });
+  const sameCode = await again.host(code);
+  test('a host can open the same room code again', () => { assert.equal(sameCode, code); assert.equal(again.code, code); });
+
+  // The host choosing to leave tells the guest the room is over.
+  let closedWhy = null;
+  guest.on('closed', (why) => { closedWhy = why; });
+  host.leave();
+  test('the host leaving by choice closes the room for the guest', () => { assert.equal(closedWhy, 'hostleft'); });
   done();
 }
 run();
